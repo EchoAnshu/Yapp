@@ -1,5 +1,15 @@
-# Yapp
 
-Stop typing. Start yapping.
+![Yapp](./banner.png)
 
-An offline-first voice assistant.
+## About
+
+An offline-first, privacy-focused voice assistant.
+
+## Features
+
+- Local speech recognition
+- System-wide dictation
+- Zero API keys
+- No cloud dependencies
+- Intelligent voice commands
+
