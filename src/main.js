@@ -12,9 +12,11 @@ const { addEntry, removeEntry, searchHistory, computeStats, countWords } = requi
 const { cleanText } = require('./cleanup');
 const { analyzeWav, isSilent } = require('./audio');
 const { transcribe } = require('./whisper');
+const { EngineServer } = require('./engine');
+const { toLatin } = require('./hinglish');
 const { HelperClient } = require('./helper');
 const { Dictation } = require('./dictation');
-const { resolveEngine, resolveHelper } = require('./paths');
+const { resolveEngine, resolveHelper, pickModel } = require('./paths');
 const { codesToVks, keyName, validateHoldKeys } = require('./keys');
 const { registerIpc } = require('./ipc');
 
@@ -59,7 +61,8 @@ function run() {
   const store = new Store(path.join(app.getPath('userData'), 'yapp.json'));
   store.load();
 
-  let engine = { cliPath: '', modelPath: '' };
+  let engine = { cliPath: '', serverPath: '', models: { en: '', multi: '' } };
+  let server = null;
   let helper = null;
   let dictation = null;
   let win = null;
@@ -89,16 +92,25 @@ function run() {
     if (win && !win.isDestroyed()) win.webContents.send(channel, payload);
   }
 
+  function modelForLanguage() {
+    return pickModel(engine, store.data.settings.language);
+  }
+
   function getStatus() {
     const busy = state.pipeline > 0;
+    const modelPath = modelForLanguage();
     return {
       phase: state.phase === 'idle' && busy ? 'processing' : state.phase,
       locked: state.locked,
       queued: state.pipeline,
       helperReady: state.helperReady,
       hookOk: state.hookOk,
-      engineReady: !!(engine.cliPath && engine.modelPath),
-      engine: { cliPath: engine.cliPath, modelPath: engine.modelPath },
+      engineReady: !!(engine.cliPath && modelPath),
+      engine: {
+        cliPath: engine.cliPath,
+        modelPath,
+        server: server ? server.status() : { ready: false }
+      },
       micError: state.micError,
       lastError: state.lastError
     };
@@ -145,6 +157,15 @@ function run() {
     helper.warm(micIndexFor(store.data.settings.micName));
   }
 
+  function warmServer() {
+    if (!server || SMOKE) return;
+    const modelPath = modelForLanguage();
+    if (!modelPath || !server.available()) return;
+    server.ensure(modelPath, store.data.settings.language).catch((err) => {
+      console.warn('Yapp: whisper server:', err.message);
+    });
+  }
+
   function applyKeys() {
     if (!helper) return;
     helper.setKeys(state.capturingKeys ? [] : codesToVks(store.data.settings.holdKeys));
@@ -164,7 +185,14 @@ function run() {
   }
 
   function buildPrompt() {
+    const settings = store.data.settings;
     const words = store.data.dictionary.map((item) => item.to).filter(Boolean).slice(0, 40);
+    if (settings.language === 'hinglish') {
+      // A roman-script sample keeps whisper in Latin letters and stops it
+      // falling into its silence-hallucination loop on short clips.
+      const hint = 'Hinglish in Roman letters, like: haan bhai, kal milte hain.';
+      return words.length ? hint + ' ' + words.join(', ') + '.' : hint;
+    }
     return words.length ? words.join(', ') + '.' : '';
   }
 
@@ -175,12 +203,13 @@ function run() {
       return;
     }
 
-    let wav = { secs: 0, rms: 0, peak: 0 };
+    let wavBuffer = null;
     try {
-      wav = analyzeWav(fs.readFileSync(wavPath));
+      wavBuffer = fs.readFileSync(wavPath);
     } catch {
-      wav = { secs: 0, rms: 0, peak: 0 };
+      wavBuffer = null;
     }
+    const wav = analyzeWav(wavBuffer);
     if (wav.secs < MIN_SECONDS || isSilent(wav)) {
       removeFile(wavPath);
       return;
@@ -191,15 +220,42 @@ function run() {
     syncStatus();
     try {
       const settings = store.data.settings;
-      const { raw } = await transcribe({
-        cliPath: engine.cliPath,
-        modelPath: engine.modelPath,
-        wavPath,
-        language: settings.language,
-        prompt: buildPrompt(),
-        threads: THREADS
-      });
+      const modelPath = modelForLanguage();
+      if (!modelPath) {
+        throw new Error(
+          settings.language === 'en' || settings.language === 'auto'
+            ? 'Speech model not found. Run "npm run setup".'
+            : 'Model for this language is not installed. Run "npm run setup -- -Model small".'
+        );
+      }
+      const prompt = buildPrompt();
+      let raw = '';
+      if (server && server.available()) {
+        try {
+          raw = await server.transcribe({ modelPath, language: settings.language, prompt, wav: wavBuffer });
+        } catch (serverErr) {
+          if (!engine.cliPath) throw serverErr;
+          raw = (await transcribe({
+            cliPath: engine.cliPath,
+            modelPath,
+            wavPath,
+            language: settings.language,
+            prompt,
+            threads: THREADS
+          })).raw;
+        }
+      } else {
+        raw = (await transcribe({
+          cliPath: engine.cliPath,
+          modelPath,
+          wavPath,
+          language: settings.language,
+          prompt,
+          threads: THREADS
+        })).raw;
+      }
       if (!raw) return;
+      if (settings.language === 'hinglish') raw = toLatin(raw);
 
       const cleaned = cleanText(raw, cleanOptions());
       const text = cleaned.text;
@@ -261,6 +317,11 @@ function run() {
       void handleCapture(session);
     });
     dictation.on('error', (message) => setError(message));
+  }
+
+  function createServer() {
+    server = new EngineServer({ binPath: engine.serverPath, threads: THREADS });
+    server.on('state', () => syncStatus());
   }
 
   function createHelper() {
@@ -412,6 +473,7 @@ function run() {
         commit();
         if (JSON.stringify(next.holdKeys) !== JSON.stringify(before.holdKeys)) applyKeys();
         if (next.micName !== before.micName) warmMic();
+        if (next.language !== before.language) warmServer();
         pushData();
         syncStatus();
         return next;
@@ -482,6 +544,8 @@ function run() {
       previewCleanup: (text) => cleanText(String(text == null ? '' : text).slice(0, 5000), cleanOptions()),
       recheckEngine: () => {
         engine = resolveEngine({ appRoot: APP_ROOT });
+        if (server) server.setBinPath(engine.serverPath);
+        warmServer();
         syncStatus();
         return getStatus();
       },
@@ -512,11 +576,13 @@ function run() {
     }
     engine = resolveEngine({ appRoot: APP_ROOT });
     cleanOldRecordings();
+    createServer();
     createDictation();
     createHelper();
     registerApi();
     createWindow();
     createTray();
+    warmServer();
   });
 
   app.on('activate', () => {
@@ -529,6 +595,7 @@ function run() {
 
   app.on('will-quit', () => {
     store.flush();
+    if (server) server.stop();
     if (helper) helper.stop();
   });
 }

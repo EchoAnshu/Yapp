@@ -5,7 +5,18 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
 $headers = @{ 'User-Agent' = 'Yapp-setup' }
+
+function Get-Download([string]$Url, [string]$OutFile) {
+    $curl = Get-Command curl.exe -ErrorAction SilentlyContinue
+    if ($curl) {
+        & $curl.Source -L --fail --silent --show-error --retry 3 --retry-delay 2 -o $OutFile $Url
+        if ($LASTEXITCODE -eq 0) { return }
+        throw "Download failed (curl exit $LASTEXITCODE)."
+    }
+    Invoke-WebRequest -Uri $Url -OutFile $OutFile -Headers $headers
+}
 
 $binDir = Join-Path $EngineDir 'bin'
 $cli = Join-Path $binDir 'whisper-cli.exe'
@@ -25,7 +36,7 @@ if ($Force -or -not (Test-Path -LiteralPath $cli)) {
     $zip = Join-Path $env:TEMP 'yapp-whisper-bin.zip'
     $extract = Join-Path $env:TEMP 'yapp-whisper-extract'
     Write-Host ("Downloading {0} ({1:N1} MB)..." -f $asset.name, ($asset.size / 1MB))
-    Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $zip -Headers $headers
+    Get-Download $asset.browser_download_url $zip
 
     if (Test-Path -LiteralPath $extract) { Remove-Item -LiteralPath $extract -Recurse -Force }
     Expand-Archive -LiteralPath $zip -DestinationPath $extract -Force
@@ -46,7 +57,7 @@ if ($Force -or -not (Test-Path -LiteralPath $modelFile)) {
     Write-Host "Downloading ggml-$Model.bin (go grab a coffee, this is a few hundred MB)..."
     New-Item -ItemType Directory -Force -Path $EngineDir | Out-Null
     try {
-        Invoke-WebRequest -Uri $url -OutFile $partial -Headers $headers
+        Get-Download $url $partial
         Move-Item -LiteralPath $partial -Destination $modelFile -Force
     } catch {
         $hadError = $true
@@ -64,4 +75,7 @@ Write-Host "Model:  $modelFile"
 if ($hadError) { exit 1 }
 
 Write-Host ''
+if ($Model -eq 'small.en') {
+    Write-Host 'Tip: for Hinglish or other languages, run: npm run setup -- -Model small'
+}
 Write-Host 'Done. Start Yapp with: npm start'

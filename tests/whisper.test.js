@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { parseWhisperOutput, transcribe } = require('../src/whisper');
+const { parseWhisperOutput, parseServerJson, transcribe } = require('../src/whisper');
 
 test('parseWhisperOutput strips timestamps and joins lines', () => {
   const out = '[00:00:00.000 --> 00:00:02.000]  Hello there.\n[00:00:02.000 --> 00:00:04.000]  General Kenobi.\n';
@@ -19,6 +19,15 @@ test('parseWhisperOutput drops blank markers', () => {
   assert.equal(parseWhisperOutput(''), '');
   assert.equal(parseWhisperOutput(null), '');
   assert.equal(parseWhisperOutput('  plain text  \r\n'), 'plain text');
+});
+
+test('parseServerJson reads whisper-server JSON output', () => {
+  assert.equal(parseServerJson('{"text":" Hello world.\\n"}'), 'Hello world.');
+  assert.equal(parseServerJson('{"text":"[BLANK_AUDIO]"}'), '');
+  assert.equal(parseServerJson('{"text":""}'), '');
+  assert.equal(parseServerJson('{"text":"[00:00:00.000 --> 00:00:01.000]  Hi."}'), 'Hi.');
+  assert.equal(parseServerJson('plain text'), 'plain text');
+  assert.equal(parseServerJson(null), '');
 });
 
 test('transcribe validates its inputs before spawning', async () => {

@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const {
   DEFAULT_SETTINGS,
   LIMITS,
+  whisperLanguage,
   sanitizeSettings,
   sanitizeDictionary,
   sanitizeSnippets,
@@ -41,6 +42,14 @@ test('base keeps earlier values for missing fields', () => {
   assert.equal(next.autoPaste, false);
   assert.equal(next.micName, 'Blue Yeti');
   assert.equal(next.language, 'de');
+});
+
+test('hinglish is a valid language and maps to whisper Hindi', () => {
+  assert.equal(sanitizeSettings({ language: 'hinglish' }).language, 'hinglish');
+  assert.equal(whisperLanguage('hinglish'), 'hi');
+  assert.equal(whisperLanguage('hi'), 'hi');
+  assert.equal(whisperLanguage('en'), 'en');
+  assert.equal(whisperLanguage('auto'), 'auto');
 });
 
 test('wrong types are ignored', () => {

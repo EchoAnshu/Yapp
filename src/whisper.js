@@ -2,8 +2,10 @@
 
 const { spawn } = require('child_process');
 const fs = require('fs');
+const { whisperLanguage } = require('./config');
 
 const NOISE_LINE = /^(?:\[(?:blank_audio|silence|music|inaudible|noise|sound|laughter|applause|coughing|sneezing|sigh|audio)\]|\((?:silence|music|inaudible|blank audio)\))$/i;
+const ENGLISH_ONLY = /\.en\.bin$/i;
 
 function parseWhisperOutput(stdout) {
   const lines = String(stdout || '')
@@ -13,6 +15,18 @@ function parseWhisperOutput(stdout) {
     .filter((line) => line && !NOISE_LINE.test(line));
   return lines.join(' ').replace(/\s+/g, ' ').trim();
 }
+
+// whisper-server answers /inference with {"text": "..."} for response_format=json.
+function parseServerJson(body) {
+  try {
+    const data = JSON.parse(String(body || ''));
+    return parseWhisperOutput(typeof data.text === 'string' ? data.text : '');
+  } catch {
+    return parseWhisperOutput(body);
+  }
+}
+
+
 
 function transcribe(options) {
   const opts = options || {};
@@ -25,7 +39,9 @@ function transcribe(options) {
 
     const args = ['-m', modelPath, '-f', wavPath, '-nt', '-np'];
     if (Number.isInteger(threads) && threads > 0) args.push('-t', String(threads));
-    if (language && language !== 'auto') args.push('-l', String(language));
+    const lang = ENGLISH_ONLY.test(modelPath) ? 'en' : whisperLanguage(language);
+    if (lang && lang !== 'auto' && lang !== 'en') args.push('-l', String(lang));
+    else if (lang === 'auto') args.push('-l', 'auto');
     if (prompt) args.push('--prompt', String(prompt).trim().slice(0, 600));
 
     let child;
@@ -64,4 +80,4 @@ function transcribe(options) {
   });
 }
 
-module.exports = { transcribe, parseWhisperOutput };
+module.exports = { transcribe, parseWhisperOutput, parseServerJson, ENGLISH_ONLY };

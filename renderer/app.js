@@ -6,6 +6,7 @@
 
   const LANG_LABELS = [
     ['en', 'English'],
+    ['hinglish', 'Hinglish (Hindi + English)'],
     ['auto', 'Auto-detect'],
     ['es', 'Spanish'],
     ['fr', 'French'],
@@ -188,7 +189,11 @@
       text = 'Global talk keys unavailable — use the talk pad';
       tone = 'is-warn';
     } else if (!s.engineReady) {
-      text = 'Speech engine not found — run "npm run setup"';
+      const lang = app.data.settings.language;
+      text =
+        lang === 'en' || lang === 'auto'
+          ? 'Speech engine not found — run "npm run setup"'
+          : 'Model for this language is missing — run "npm run setup -- -Model small"';
       tone = 'is-warn';
     } else if (s.phase === 'starting') {
       text = 'Opening microphone…';
@@ -623,12 +628,16 @@
     if (!s) return;
     const engine = $('sys-engine');
     if (s.engineReady) {
-      engine.textContent = 'Ready · ' + basename(s.engine.modelPath);
+      const warm = s.engine.server && s.engine.server.ready ? ' · warm' : '';
+      engine.textContent = 'Ready · ' + basename(s.engine.modelPath) + warm;
+    } else if (!s.engine.cliPath) {
+      engine.textContent = 'Engine not found. Run "npm run setup" in the project folder.';
     } else {
-      const missing = [];
-      if (!s.engine.cliPath) missing.push('engine');
-      if (!s.engine.modelPath) missing.push('model');
-      engine.textContent = 'Not found (' + (missing.join(' and ') || 'unknown') + '). Run "npm run setup" in the project folder.';
+      const lang = app.data ? app.data.settings.language : 'en';
+      engine.textContent =
+        lang === 'en' || lang === 'auto'
+          ? 'Model not found. Run "npm run setup" in the project folder.'
+          : 'Model for ' + lang + ' not installed. Run "npm run setup -- -Model small".';
     }
     const helper = $('sys-helper');
     if (!s.helperReady) helper.textContent = s.micError || 'Not running';

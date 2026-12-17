@@ -3,8 +3,14 @@
 const { validateHoldKeys } = require('./keys');
 const { sanitizeHistory } = require('./history');
 
-const LANGUAGES = ['en', 'auto', 'es', 'fr', 'de', 'it', 'pt', 'nl', 'ru', 'hi', 'ja', 'ko', 'zh'];
+const LANGUAGES = ['en', 'hinglish', 'auto', 'es', 'fr', 'de', 'it', 'pt', 'nl', 'ru', 'hi', 'ja', 'ko', 'zh'];
 const THEMES = ['system', 'light', 'dark'];
+
+// Hinglish is Hindi+English speech written in Latin letters, so whisper gets
+// "hi" and the transcript is romanised afterwards.
+function whisperLanguage(language) {
+  return language === 'hinglish' ? 'hi' : language;
+}
 
 const LIMITS = {
   micName: 120,
@@ -84,6 +90,7 @@ module.exports = {
   LANGUAGES,
   THEMES,
   LIMITS,
+  whisperLanguage,
   sanitizeSettings,
   sanitizeDictionary,
   sanitizeSnippets,
