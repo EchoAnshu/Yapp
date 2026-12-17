@@ -1,0 +1,89 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const {
+  DEFAULT_SETTINGS,
+  LIMITS,
+  sanitizeSettings,
+  sanitizeDictionary,
+  sanitizeSnippets,
+  sanitizeData
+} = require('../src/config');
+
+test('defaults are sane', () => {
+  const s = sanitizeSettings(null);
+  assert.deepEqual(s, DEFAULT_SETTINGS);
+  assert.deepEqual(s.holdKeys, ['ControlLeft', 'AltLeft']);
+});
+
+test('garbage input falls back to defaults', () => {
+  assert.deepEqual(sanitizeSettings('nope'), DEFAULT_SETTINGS);
+  assert.deepEqual(sanitizeData(null), {
+    settings: DEFAULT_SETTINGS,
+    dictionary: [],
+    snippets: [],
+    history: []
+  });
+  assert.deepEqual(sanitizeData([1, 2, 3]).dictionary, []);
+});
+
+test('hold keys are validated, de-duplicated and capped at three', () => {
+  assert.deepEqual(sanitizeSettings({ holdKeys: ['Escape', 'KeyA', 'KeyA', 'F5', 'KeyB', 'KeyC'] }).holdKeys, ['KeyA', 'F5', 'KeyB']);
+  assert.deepEqual(sanitizeSettings({ holdKeys: [] }).holdKeys, DEFAULT_SETTINGS.holdKeys);
+  assert.deepEqual(sanitizeSettings({ holdKeys: ['NotAKey'] }).holdKeys, DEFAULT_SETTINGS.holdKeys);
+  assert.deepEqual(sanitizeSettings({ holdKeys: ['F13'] }).holdKeys, ['F13']);
+});
+
+test('base keeps earlier values for missing fields', () => {
+  const base = sanitizeSettings({ autoPaste: false, micName: 'Blue Yeti' });
+  const next = sanitizeSettings({ language: 'de' }, base);
+  assert.equal(next.autoPaste, false);
+  assert.equal(next.micName, 'Blue Yeti');
+  assert.equal(next.language, 'de');
+});
+
+test('wrong types are ignored', () => {
+  const s = sanitizeSettings({ autoPaste: 'yes', handsFree: 1, language: 'klingon', theme: 'neon', micName: 42 });
+  assert.equal(s.autoPaste, true);
+  assert.equal(s.handsFree, true);
+  assert.equal(s.language, 'en');
+  assert.equal(s.theme, 'system');
+  assert.equal(s.micName, '');
+});
+
+test('mic name is trimmed and capped', () => {
+  const s = sanitizeSettings({ micName: '  ' + 'x'.repeat(300) + '  ' });
+  assert.equal(s.micName.length, LIMITS.micName);
+});
+
+test('dictionary rows are sanitized', () => {
+  const out = sanitizeDictionary([
+    { from: '  yap ', to: ' Yapp ' },
+    { from: '', to: 'nope' },
+    { from: 'only', to: '   ' },
+    null,
+    'junk',
+    { from: 'a'.repeat(300), to: 'b'.repeat(1000) }
+  ]);
+  assert.equal(out.length, 2);
+  assert.deepEqual(out[0], { from: 'yap', to: 'Yapp' });
+  assert.equal(out[1].from.length, LIMITS.pairKey);
+  assert.equal(out[1].to.length, LIMITS.pairText);
+});
+
+test('dictionary and snippets are capped', () => {
+  const many = Array.from({ length: 500 }, (_, i) => ({ from: 'k' + i, to: 'v' + i }));
+  assert.equal(sanitizeDictionary(many).length, LIMITS.dictionary);
+  const triggers = Array.from({ length: 500 }, (_, i) => ({ trigger: 't' + i, text: 'x'.repeat(5000) }));
+  const snippets = sanitizeSnippets(triggers);
+  assert.equal(snippets.length, LIMITS.snippets);
+  assert.equal(snippets[0].text.length, LIMITS.snippetText);
+});
+
+test('sanitizeData keeps valid history entries', () => {
+  const data = sanitizeData({ settings: { theme: 'dark' }, history: [{ t: 1, out: 'hi' }, null], dictionary: [{ from: 'a', to: 'b' }] });
+  assert.equal(data.settings.theme, 'dark');
+  assert.equal(data.history.length, 1);
+  assert.equal(data.dictionary.length, 1);
+});

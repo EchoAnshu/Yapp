@@ -1,0 +1,55 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { codeToVk, isValidHoldKey, keyName, validateHoldKeys, codesToVks, MAX_HOLD_KEYS } = require('../src/keys');
+
+test('maps common keys to virtual-key codes', () => {
+  assert.equal(codeToVk('KeyA'), 0x41);
+  assert.equal(codeToVk('KeyZ'), 0x5a);
+  assert.equal(codeToVk('Digit0'), 0x30);
+  assert.equal(codeToVk('Digit9'), 0x39);
+  assert.equal(codeToVk('Numpad5'), 0x65);
+  assert.equal(codeToVk('F1'), 0x70);
+  assert.equal(codeToVk('F24'), 0x87);
+  assert.equal(codeToVk('ControlLeft'), 0xa2);
+  assert.equal(codeToVk('AltRight'), 0xa5);
+  assert.equal(codeToVk('Space'), 0x20);
+  assert.equal(codeToVk('BracketLeft'), 0xdb);
+  assert.equal(codeToVk('F25'), 0);
+  assert.equal(codeToVk('NotAKey'), 0);
+  assert.equal(codeToVk(undefined), 0);
+  assert.equal(codeToVk(42), 0);
+});
+
+test('Escape and unknown keys are rejected as hold keys', () => {
+  assert.equal(isValidHoldKey('Escape'), false);
+  assert.equal(isValidHoldKey('MediaPlayPause'), false);
+  assert.equal(isValidHoldKey('F13'), true);
+  assert.equal(isValidHoldKey('ControlLeft'), true);
+});
+
+test('names are friendly', () => {
+  assert.equal(keyName('ControlLeft'), 'Left Ctrl');
+  assert.equal(keyName('KeyQ'), 'Q');
+  assert.equal(keyName('Digit7'), '7');
+  assert.equal(keyName('Numpad3'), 'Num 3');
+  assert.equal(keyName('F12'), 'F12');
+  assert.equal(keyName('BracketLeft'), '[');
+  assert.equal(keyName('Mystery'), 'Mystery');
+});
+
+test('validateHoldKeys cleans a chord', () => {
+  assert.deepEqual(
+    validateHoldKeys(['AltLeft', 'Escape', 'ControlLeft', 'AltLeft', 'Nope', 'KeyX', 'KeyY']),
+    ['AltLeft', 'ControlLeft', 'KeyX']
+  );
+  assert.equal(validateHoldKeys(null).length, 0);
+  assert.equal(validateHoldKeys(Array.from({ length: 10 }, (_, i) => 'F' + (i + 1))).length, MAX_HOLD_KEYS);
+});
+
+test('codesToVks converts a chord', () => {
+  assert.deepEqual(codesToVks(['ControlLeft', 'AltLeft']), [162, 164]);
+  assert.deepEqual(codesToVks(['F13']), [0x7c]);
+  assert.deepEqual(codesToVks(['Escape']), []);
+});

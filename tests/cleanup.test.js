@@ -1,0 +1,88 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { cleanText } = require('../src/cleanup');
+
+test('empty input stays empty', () => {
+  assert.deepEqual(cleanText('   \n '), { text: '', enter: false });
+  assert.deepEqual(cleanText(null), { text: '', enter: false });
+});
+
+test('basic spacing and sentence case', () => {
+  assert.equal(cleanText('hello world').text, 'Hello world');
+  assert.equal(cleanText('hello world. how are you').text, 'Hello world. How are you');
+  assert.equal(cleanText('i think i am ready').text, 'I think I am ready');
+});
+
+test('removes fillers', () => {
+  assert.equal(cleanText('um so I think uh we should go').text, 'So I think we should go');
+  assert.equal(cleanText('we should, um, go now').text, 'We should go now');
+  assert.equal(cleanText('um hello', { fillers: false }).text, 'Um hello');
+});
+
+test('spoken punctuation commands', () => {
+  assert.equal(cleanText('hello comma world period').text, 'Hello, world.');
+  assert.equal(cleanText('what time is it question mark').text, 'What time is it?');
+  assert.equal(cleanText('wait exclamation mark').text, 'Wait!');
+  assert.equal(cleanText('first line new line second line').text, 'First line\nSecond line');
+  assert.equal(cleanText('one new paragraph two').text, 'One\n\nTwo');
+  assert.equal(cleanText('use open paren optional close paren').text, 'Use (optional)');
+  assert.equal(cleanText('hello comma world', { commands: false }).text, 'Hello comma world');
+});
+
+test('press enter is extracted, not typed', () => {
+  assert.deepEqual(cleanText('open the door press enter'), { text: 'Open the door', enter: true });
+  assert.deepEqual(cleanText('hello press enter world'), { text: 'Hello\nWorld', enter: false });
+});
+
+test('fixes single-word false starts', () => {
+  assert.equal(cleanText('meet at 3, actually 4').text, 'Meet at 4');
+  assert.equal(cleanText('lets go to the park, i mean the beach').text, 'Lets go to the beach');
+});
+
+test('fixes two-word false starts', () => {
+  assert.equal(cleanText('send it to john, no wait, to mary').text, 'Send it to mary');
+});
+
+test('scratch that drops the current sentence', () => {
+  assert.equal(cleanText('buy milk scratch that buy bread').text, 'Buy bread');
+  assert.equal(cleanText('first sentence. scratch that second one').text, 'Second one');
+});
+
+test('drops repeated words', () => {
+  assert.equal(cleanText('I I think the the cat sat').text, 'I think the cat sat');
+});
+
+test('dictionary replaces phrases case-insensitively without breaking regex chars', () => {
+  const dictionary = [
+    { from: 'yapp', to: 'Yapp' },
+    { from: 'open ai', to: 'OpenAI' },
+    { from: 'c++', to: 'C++' }
+  ];
+  assert.equal(cleanText('yapp is great', { dictionary }).text, 'Yapp is great');
+  assert.equal(cleanText('i use open ai daily', { dictionary }).text, 'I use OpenAI daily');
+  assert.equal(cleanText('i like c++ a lot', { dictionary }).text, 'I like C++ a lot');
+});
+
+test('snippets insert their text, longest trigger wins', () => {
+  const snippets = [
+    { trigger: 'email', text: 'SHORT' },
+    { trigger: 'my email', text: 'anshu@example.com' }
+  ];
+  assert.equal(cleanText('send my email now', { snippets }).text, 'Send anshu@example.com now');
+  assert.equal(cleanText('send email now', { snippets }).text, 'Send SHORT now');
+});
+
+test('raw mode keeps text but collapses whitespace', () => {
+  assert.deepEqual(cleanText('um hello   world', { mode: 'raw', fillers: true }), { text: 'um hello world', enter: false });
+});
+
+test('capitalize can be turned off', () => {
+  assert.equal(cleanText('hello world', { capitalize: false }).text, 'hello world');
+});
+
+test('whitespace around punctuation is tidied', () => {
+  assert.equal(cleanText('hello , world !').text, 'Hello, world!');
+  assert.equal(cleanText('a   b\tc').text, 'A b c');
+});
