@@ -1,0 +1,91 @@
+'use strict';
+
+const { validateHoldKeys } = require('./keys');
+const { sanitizeHistory } = require('./history');
+
+const LANGUAGES = ['en', 'auto', 'es', 'fr', 'de', 'it', 'pt', 'nl', 'ru', 'hi', 'ja', 'ko', 'zh'];
+const THEMES = ['system', 'light', 'dark'];
+
+const LIMITS = {
+  micName: 120,
+  dictionary: 200,
+  snippets: 200,
+  pairKey: 80,
+  pairText: 400,
+  snippetText: 2000
+};
+
+const DEFAULT_SETTINGS = {
+  holdKeys: ['ControlLeft', 'AltLeft'],
+  micName: '',
+  language: 'en',
+  handsFree: true,
+  autoPaste: true,
+  cleanup: true,
+  fillers: true,
+  commands: true,
+  capitalize: true,
+  theme: 'system'
+};
+
+const isPlainObject = (value) => !!value && typeof value === 'object' && !Array.isArray(value);
+const bool = (value, fallback) => (typeof value === 'boolean' ? value : fallback);
+const oneOf = (value, allowed, fallback) => (allowed.includes(value) ? value : fallback);
+
+function sanitizeSettings(input, base) {
+  const src = isPlainObject(input) ? input : {};
+  const cur = Object.assign({}, DEFAULT_SETTINGS, isPlainObject(base) ? base : {});
+  const pick = (key) => (key in src ? src[key] : cur[key]);
+
+  const holdKeys = validateHoldKeys(pick('holdKeys'));
+  const rawMic = pick('micName');
+  return {
+    holdKeys: holdKeys.length ? holdKeys : DEFAULT_SETTINGS.holdKeys.slice(),
+    micName: (typeof rawMic === 'string' ? rawMic : '').trim().slice(0, LIMITS.micName),
+    language: oneOf(pick('language'), LANGUAGES, 'en'),
+    handsFree: bool(src.handsFree, bool(cur.handsFree, true)),
+    autoPaste: bool(src.autoPaste, bool(cur.autoPaste, true)),
+    cleanup: bool(src.cleanup, bool(cur.cleanup, true)),
+    fillers: bool(src.fillers, bool(cur.fillers, true)),
+    commands: bool(src.commands, bool(cur.commands, true)),
+    capitalize: bool(src.capitalize, bool(cur.capitalize, true)),
+    theme: oneOf(pick('theme'), THEMES, 'system')
+  };
+}
+
+function sanitizePairs(list, keyA, keyB, maxA, maxB, limit) {
+  const out = [];
+  for (const item of Array.isArray(list) ? list : []) {
+    if (!isPlainObject(item)) continue;
+    const a = String(item[keyA] == null ? '' : item[keyA]).trim().slice(0, maxA);
+    const b = String(item[keyB] == null ? '' : item[keyB]).trim().slice(0, maxB);
+    if (!a || !b) continue;
+    out.push({ [keyA]: a, [keyB]: b });
+    if (out.length >= limit) break;
+  }
+  return out;
+}
+
+const sanitizeDictionary = (list) => sanitizePairs(list, 'from', 'to', LIMITS.pairKey, LIMITS.pairText, LIMITS.dictionary);
+const sanitizeSnippets = (list) => sanitizePairs(list, 'trigger', 'text', LIMITS.pairKey, LIMITS.snippetText, LIMITS.snippets);
+
+function sanitizeData(raw) {
+  const src = isPlainObject(raw) ? raw : {};
+  return {
+    settings: sanitizeSettings(src.settings),
+    dictionary: sanitizeDictionary(src.dictionary),
+    snippets: sanitizeSnippets(src.snippets),
+    history: sanitizeHistory(src.history)
+  };
+}
+
+module.exports = {
+  DEFAULT_SETTINGS,
+  LANGUAGES,
+  THEMES,
+  LIMITS,
+  sanitizeSettings,
+  sanitizeDictionary,
+  sanitizeSnippets,
+  sanitizeData
+};

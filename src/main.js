@@ -1,0 +1,534 @@
+'use strict';
+
+const { app, BrowserWindow, Tray, Menu, nativeImage, ipcMain, shell } = require('electron');
+const crypto = require('crypto');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+
+const { Store } = require('./store');
+const { sanitizeSettings, sanitizeDictionary, sanitizeSnippets } = require('./config');
+const { addEntry, removeEntry, searchHistory, computeStats, countWords } = require('./history');
+const { cleanText } = require('./cleanup');
+const { analyzeWav, isSilent } = require('./audio');
+const { transcribe } = require('./whisper');
+const { HelperClient } = require('./helper');
+const { Dictation } = require('./dictation');
+const { resolveEngine, resolveHelper } = require('./paths');
+const { codesToVks, keyName, validateHoldKeys } = require('./keys');
+const { registerIpc } = require('./ipc');
+
+const APP_ROOT = app.isPackaged ? process.resourcesPath : path.join(__dirname, '..');
+const RENDERER_FILE = path.join(__dirname, '..', 'renderer', 'index.html');
+const REPO_URL = 'https://github.com/EchoAnshu/Yapp';
+const SMOKE = process.argv.includes('--smoke');
+const MIN_SECONDS = 0.3;
+const TMP_DIR = path.join(os.tmpdir(), 'yapp');
+const THREADS = Math.max(2, Math.min(8, (os.cpus() || []).length - 1 || 4));
+
+if (!SMOKE && !app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  run();
+}
+
+function cleanOldRecordings() {
+  try {
+    const cutoff = Date.now() - 24 * 60 * 60 * 1000;
+    for (const name of fs.readdirSync(TMP_DIR)) {
+      if (!/^rec-.*\.wav$/.test(name)) continue;
+      const file = path.join(TMP_DIR, name);
+      if (fs.statSync(file).mtimeMs < cutoff) fs.unlinkSync(file);
+    }
+  } catch {
+    // nothing to clean
+  }
+}
+
+function removeFile(file) {
+  try {
+    fs.unlinkSync(file);
+  } catch {
+    // already gone or still held by the helper
+  }
+}
+
+function run() {
+  if (process.platform === 'win32') app.setAppUserModelId('com.echoanshu.yapp');
+
+  const store = new Store(path.join(app.getPath('userData'), 'yapp.json'));
+  store.load();
+
+  let engine = { cliPath: '', modelPath: '' };
+  let helper = null;
+  let dictation = null;
+  let win = null;
+  let tray = null;
+  let quitting = false;
+
+  const state = {
+    helperReady: false,
+    hookOk: false,
+    mics: [],
+    micsWaiting: null,
+    micError: '',
+    lastError: '',
+    pipeline: 0,
+    phase: 'idle',
+    locked: false,
+    last: null,
+    capturingKeys: false
+  };
+
+  function iconPath(name) {
+    const file = path.join(APP_ROOT, 'assets', name);
+    return fs.existsSync(file) ? file : null;
+  }
+
+  function broadcast(channel, payload) {
+    if (win && !win.isDestroyed()) win.webContents.send(channel, payload);
+  }
+
+  function getStatus() {
+    const busy = state.pipeline > 0;
+    return {
+      phase: state.phase === 'idle' && busy ? 'processing' : state.phase,
+      locked: state.locked,
+      queued: state.pipeline,
+      helperReady: state.helperReady,
+      hookOk: state.hookOk,
+      engineReady: !!(engine.cliPath && engine.modelPath),
+      engine: { cliPath: engine.cliPath, modelPath: engine.modelPath },
+      micError: state.micError,
+      lastError: state.lastError
+    };
+  }
+
+  function syncStatus() {
+    broadcast('app:status', getStatus());
+  }
+
+  function getData() {
+    const settings = store.data.settings;
+    return {
+      settings,
+      chordNames: settings.holdKeys.map(keyName),
+      dictionary: store.data.dictionary,
+      snippets: store.data.snippets,
+      history: store.data.history,
+      stats: computeStats(store.data.history, Date.now())
+    };
+  }
+
+  function pushData() {
+    broadcast('data:changed', getData());
+  }
+
+  function setError(message) {
+    state.lastError = message || '';
+    syncStatus();
+  }
+
+  function commit() {
+    store.scheduleSave();
+  }
+
+  function micIndexFor(name) {
+    if (!name) return -1;
+    const found = state.mics.find((mic) => mic.name === name);
+    return found ? found.index : -1;
+  }
+
+  function warmMic() {
+    if (!helper || !helper.ready) return;
+    if (dictation && dictation.phase !== 'idle') return;
+    helper.warm(micIndexFor(store.data.settings.micName));
+  }
+
+  function applyKeys() {
+    if (!helper) return;
+    helper.setKeys(state.capturingKeys ? [] : codesToVks(store.data.settings.holdKeys));
+  }
+
+  function cleanOptions() {
+    const s = store.data.settings;
+    return {
+      mode: s.cleanup ? 'clean' : 'raw',
+      dictionary: store.data.dictionary,
+      snippets: store.data.snippets,
+      commands: s.commands,
+      fillers: s.fillers,
+      capitalize: s.capitalize,
+      english: s.language === 'en' || s.language === 'auto'
+    };
+  }
+
+  function buildPrompt() {
+    const words = store.data.dictionary.map((item) => item.to).filter(Boolean).slice(0, 40);
+    return words.length ? words.join(', ') + '.' : '';
+  }
+
+  async function handleCapture(session) {
+    const wavPath = session.wavPath;
+    if (session.canceled) {
+      removeFile(wavPath);
+      return;
+    }
+
+    let wav = { secs: 0, rms: 0, peak: 0 };
+    try {
+      wav = analyzeWav(fs.readFileSync(wavPath));
+    } catch {
+      wav = { secs: 0, rms: 0, peak: 0 };
+    }
+    if (wav.secs < MIN_SECONDS || isSilent(wav)) {
+      removeFile(wavPath);
+      return;
+    }
+    const secs = wav.secs;
+
+    state.pipeline += 1;
+    syncStatus();
+    try {
+      const settings = store.data.settings;
+      const { raw } = await transcribe({
+        cliPath: engine.cliPath,
+        modelPath: engine.modelPath,
+        wavPath,
+        language: settings.language,
+        prompt: buildPrompt(),
+        threads: THREADS
+      });
+      if (!raw) return;
+
+      const cleaned = cleanText(raw, cleanOptions());
+      const text = cleaned.text;
+      if (!text && !cleaned.enter) return;
+
+      if (text) {
+        if (settings.autoPaste) helper.paste(text);
+        else helper.copy(text);
+      }
+      if (cleaned.enter) helper.enter();
+
+      const entry = {
+        id: Date.now().toString(36) + crypto.randomBytes(3).toString('hex'),
+        t: Date.now(),
+        raw,
+        out: text,
+        words: countWords(text),
+        rw: countWords(raw),
+        secs: Math.round(secs * 10) / 10,
+        mode: settings.cleanup ? 'clean' : 'raw'
+      };
+      store.data.history = addEntry(store.data.history, entry);
+      commit();
+      state.last = { entry, autoPasted: settings.autoPaste && !!text, at: entry.t };
+      broadcast('dictation:result', state.last);
+      pushData();
+      if (state.lastError) setError('');
+    } catch (err) {
+      setError(err && err.message ? err.message : String(err));
+    } finally {
+      removeFile(wavPath);
+      state.pipeline -= 1;
+      syncStatus();
+    }
+  }
+
+  function createDictation() {
+    dictation = new Dictation({
+      startCapture: () => {
+        if (!helper || !helper.alive) throw new Error('Voice helper is not running.');
+        fs.mkdirSync(TMP_DIR, { recursive: true });
+        const wavPath = path.join(TMP_DIR, 'rec-' + Date.now() + '-' + crypto.randomBytes(4).toString('hex') + '.wav');
+        if (!helper.recStart(wavPath, micIndexFor(store.data.settings.micName))) {
+          throw new Error('Voice helper is not running.');
+        }
+        return wavPath;
+      },
+      stopCapture: () => helper.recStop(),
+      handsFreeEnabled: () => store.data.settings.handsFree
+    });
+
+    dictation.on('state', (phase, locked) => {
+      state.phase = phase;
+      state.locked = !!locked;
+      if (helper) helper.cancelArm(phase === 'starting' || phase === 'recording' || phase === 'locked');
+      syncStatus();
+    });
+    dictation.on('capture', (session) => {
+      void handleCapture(session);
+    });
+    dictation.on('error', (message) => setError(message));
+  }
+
+  function createHelper() {
+    const exe = resolveHelper({ appRoot: APP_ROOT, resourcesPath: app.isPackaged ? process.resourcesPath : undefined });
+    helper = new HelperClient(exe);
+
+    helper.on('ready', (hookOk) => {
+      state.helperReady = true;
+      state.hookOk = !!hookOk;
+      state.micError = '';
+      applyKeys();
+      helper.listMics();
+      syncStatus();
+    });
+    helper.on('unavailable', () => {
+      state.helperReady = false;
+      state.hookOk = false;
+      state.micError = exe ? '' : 'Voice helper not found. Run "npm run build:helper".';
+      syncStatus();
+    });
+    helper.on('exit', () => {
+      state.helperReady = false;
+      state.hookOk = false;
+      syncStatus();
+    });
+    helper.on('down', () => dictation.onDown());
+    helper.on('up', () => dictation.onUp());
+    helper.on('cancel', () => dictation.onCancelKey());
+    helper.on('recstarted', () => dictation.onRecStarted());
+    helper.on('recstopped', () => dictation.onRecStopped());
+    helper.on('recerror', (message) => {
+      state.micError = message || '';
+      dictation.onRecError(message);
+      syncStatus();
+    });
+    helper.on('level', (value) => {
+      if (dictation && (dictation.phase === 'recording' || dictation.phase === 'locked')) {
+        broadcast('dictation:level', Math.max(0, Math.min(1, value / 1000)));
+      }
+    });
+    helper.on('mics', (list) => {
+      state.mics = list;
+      broadcast('mics:changed', list);
+      if (state.micsWaiting) {
+        const done = state.micsWaiting;
+        state.micsWaiting = null;
+        done(list);
+      }
+      warmMic();
+    });
+    helper.on('error', (message) => {
+      if (message) setError('Helper: ' + message);
+    });
+    helper.on('log', (line) => {
+      if (!SMOKE) console.log('[helper]', line);
+    });
+
+    helper.start();
+  }
+
+  function createWindow() {
+    win = new BrowserWindow({
+      width: 1000,
+      height: 740,
+      minWidth: 840,
+      minHeight: 620,
+      show: false,
+      title: 'Yapp',
+      backgroundColor: '#f5efe3',
+      icon: iconPath('icon.png') || undefined,
+      autoHideMenuBar: true,
+      webPreferences: {
+        preload: path.join(__dirname, 'preload.js'),
+        contextIsolation: true,
+        sandbox: true,
+        nodeIntegration: false,
+        webSecurity: true,
+        spellcheck: false
+      }
+    });
+    win.setMenu(null);
+    win.once('ready-to-show', () => {
+      if (!SMOKE) win.show();
+    });
+    win.on('close', (event) => {
+      if (!quitting && tray && !SMOKE) {
+        event.preventDefault();
+        win.hide();
+      }
+    });
+    win.on('closed', () => {
+      win = null;
+    });
+    win.webContents.on('will-navigate', (event) => event.preventDefault());
+    win.webContents.on('will-attach-webview', (event) => event.preventDefault());
+    win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    win.loadFile(RENDERER_FILE);
+  }
+
+  function showWindow() {
+    if (!win) {
+      createWindow();
+      return;
+    }
+    if (win.isMinimized()) win.restore();
+    win.show();
+    win.focus();
+  }
+
+  function createTray() {
+    const icon = iconPath('tray.png');
+    if (!icon) return;
+    try {
+      tray = new Tray(nativeImage.createFromPath(icon));
+      tray.setToolTip('Yapp');
+      tray.setContextMenu(Menu.buildFromTemplate([
+        { label: 'Open Yapp', click: () => showWindow() },
+        { type: 'separator' },
+        { label: 'Quit', click: () => { quitting = true; app.quit(); } }
+      ]));
+      tray.on('click', () => showWindow());
+    } catch (err) {
+      console.warn('Yapp: tray unavailable:', err.message);
+      tray = null;
+    }
+  }
+
+  function registerApi() {
+    const api = {
+      getState: () => ({
+        status: getStatus(),
+        data: getData(),
+        last: state.last,
+        version: app.getVersion(),
+        platform: process.platform,
+        dataFile: store.file
+      }),
+      ready: () => {
+        if (!SMOKE) return;
+        console.log('SMOKE_OK');
+        quitting = true;
+        setTimeout(() => app.quit(), 50);
+      },
+      setSettings: (patch) => {
+        if (!patch || typeof patch !== 'object') return store.data.settings;
+        const before = store.data.settings;
+        const next = sanitizeSettings(patch, before);
+        store.data.settings = next;
+        commit();
+        if (JSON.stringify(next.holdKeys) !== JSON.stringify(before.holdKeys)) applyKeys();
+        if (next.micName !== before.micName) warmMic();
+        pushData();
+        syncStatus();
+        return next;
+      },
+      setDictionary: (list) => {
+        store.data.dictionary = sanitizeDictionary(list);
+        commit();
+        pushData();
+        return store.data.dictionary;
+      },
+      setSnippets: (list) => {
+        store.data.snippets = sanitizeSnippets(list);
+        commit();
+        pushData();
+        return store.data.snippets;
+      },
+      listHistory: (query) => searchHistory(store.data.history, typeof query === 'string' ? query : ''),
+      deleteHistory: (id) => {
+        store.data.history = removeEntry(store.data.history, typeof id === 'string' ? id : '');
+        commit();
+        pushData();
+        return true;
+      },
+      clearHistory: () => {
+        store.data.history = [];
+        commit();
+        pushData();
+        return true;
+      },
+      copyHistory: (id) => {
+        const entry = store.data.history.find((item) => item.id === id);
+        if (!entry || !entry.out) return false;
+        return helper ? helper.copy(entry.out) : false;
+      },
+      listMics: () => new Promise((resolve) => {
+        if (!helper || !helper.ready) {
+          resolve(state.mics);
+          return;
+        }
+        let settled = false;
+        const done = (list) => {
+          if (settled) return;
+          settled = true;
+          state.micsWaiting = null;
+          resolve(list || state.mics);
+        };
+        state.micsWaiting = done;
+        helper.listMics();
+        setTimeout(() => done(state.mics), 1500);
+      }),
+      checkKeys: (codes) => {
+        const valid = validateHoldKeys(codes);
+        return { valid: valid.length > 0, codes: valid, names: valid.map(keyName) };
+      },
+      captureKeys: (active) => {
+        state.capturingKeys = !!active;
+        applyKeys();
+        return true;
+      },
+      cancelDictation: () => {
+        if (dictation) dictation.onCancelKey();
+        return true;
+      },
+      toggleDictation: () => {
+        if (dictation) dictation.uiToggle();
+        return true;
+      },
+      previewCleanup: (text) => cleanText(String(text == null ? '' : text).slice(0, 5000), cleanOptions()),
+      recheckEngine: () => {
+        engine = resolveEngine({ appRoot: APP_ROOT });
+        syncStatus();
+        return getStatus();
+      },
+      copyText: (text) => {
+        if (typeof text !== 'string' || !text) return false;
+        return helper ? helper.copy(text.slice(0, 20000)) : false;
+      },
+      openDataFolder: () => {
+        void shell.openPath(app.getPath('userData'));
+        return true;
+      },
+      openRepo: () => {
+        void shell.openExternal(REPO_URL);
+        return true;
+      }
+    };
+    registerIpc(ipcMain, api, RENDERER_FILE);
+  }
+
+  app.on('second-instance', () => showWindow());
+
+  app.whenReady().then(() => {
+    if (SMOKE) {
+      setTimeout(() => {
+        console.error('SMOKE_FAIL renderer did not respond');
+        app.exit(1);
+      }, 20000);
+    }
+    engine = resolveEngine({ appRoot: APP_ROOT });
+    cleanOldRecordings();
+    createDictation();
+    createHelper();
+    registerApi();
+    createWindow();
+    createTray();
+  });
+
+  app.on('activate', () => {
+    if (BrowserWindow.getAllWindows().length === 0) createWindow();
+  });
+
+  app.on('before-quit', () => {
+    quitting = true;
+  });
+
+  app.on('will-quit', () => {
+    store.flush();
+    if (helper) helper.stop();
+  });
+}
