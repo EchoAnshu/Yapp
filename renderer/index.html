@@ -1,0 +1,247 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Yapp</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">Y</span>
+        <span class="brand-name">Yapp</span>
+      </div>
+      <nav class="tabs" role="tablist" aria-label="Sections">
+        <button class="tab is-active" id="tab-studio" type="button" role="tab" data-tab="studio" aria-selected="true" aria-controls="view-studio">Studio</button>
+        <button class="tab" id="tab-history" type="button" role="tab" data-tab="history" aria-selected="false" aria-controls="view-history">History</button>
+        <button class="tab" id="tab-words" type="button" role="tab" data-tab="words" aria-selected="false" aria-controls="view-words">Words</button>
+        <button class="tab" id="tab-settings" type="button" role="tab" data-tab="settings" aria-selected="false" aria-controls="view-settings">Settings</button>
+      </nav>
+      <button id="theme-toggle" class="icon-btn" type="button" aria-label="Switch between light and dark" title="Switch theme">
+        <span class="theme-glyph" aria-hidden="true"></span>
+      </button>
+    </header>
+
+    <main class="views">
+      <section class="view is-active" id="view-studio" role="tabpanel" aria-labelledby="tab-studio">
+        <div class="hero card">
+          <div class="hero-copy">
+            <p class="eyebrow">Local voice typing</p>
+            <h1>Say it. <em>Yapp</em> writes it.</h1>
+            <p class="lede" id="studio-hint">Hold your talk keys, speak normally, then let go. Your voice is transcribed on this computer and pasted where the cursor is.</p>
+            <div class="chord-row">
+              <span class="muted">Talk keys</span>
+              <span id="studio-chord" class="chord"></span>
+              <button class="link-btn" type="button" data-goto="settings">Change</button>
+            </div>
+          </div>
+          <div class="hero-pad">
+            <button id="talk-pad" class="talk-pad" type="button" aria-label="Start or finish dictation">
+              <span class="pad-ring" aria-hidden="true"></span>
+              <span class="pad-core">
+                <svg class="pad-icon icon-mic" viewBox="0 0 24 24" width="30" height="30" aria-hidden="true">
+                  <path d="M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3Z" fill="none" stroke="currentColor" stroke-width="1.8"/>
+                  <path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+                </svg>
+                <svg class="pad-icon icon-stop" viewBox="0 0 24 24" width="30" height="30" aria-hidden="true">
+                  <rect x="6" y="6" width="12" height="12" rx="2.5" fill="currentColor"/>
+                </svg>
+                <span id="pad-label" class="pad-label">Tap to talk</span>
+                <span id="pad-time" class="pad-time"></span>
+              </span>
+            </button>
+            <canvas id="meter" class="meter" width="720" height="112" aria-hidden="true"></canvas>
+            <p class="pad-note" id="pad-note">Hold your talk keys anywhere, or click the pad. Everything stays on this computer.</p>
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <div class="card result-card">
+            <div class="card-head">
+              <h2>Last dictation</h2>
+              <span id="last-badge" class="badge"></span>
+            </div>
+            <p id="last-text" class="last-text is-empty">Nothing yet. Your next dictation will show up here.</p>
+            <div class="card-foot">
+              <span id="last-meta" class="muted small"></span>
+              <button id="last-copy" class="btn btn-ghost" type="button" disabled>Copy</button>
+            </div>
+          </div>
+          <div class="card tips-card">
+            <div class="card-head"><h2>Quick moves</h2></div>
+            <ul class="tips">
+              <li><kbd>Hold</kbd><span>Speak while holding your talk keys, release to paste.</span></li>
+              <li><kbd>Tap</kbd><span>Tap the keys to go hands-free, then tap again to finish.</span></li>
+              <li><kbd>Esc</kbd><span>Throw away the recording in progress.</span></li>
+              <li><kbd>Say</kbd><span><span class="quote">“new line”</span>, <span class="quote">“comma”</span> or <span class="quote">“press enter”</span> to type punctuation and keys.</span></li>
+            </ul>
+          </div>
+        </div>
+      </section>
+
+      <section class="view" id="view-history" role="tabpanel" aria-labelledby="tab-history" hidden>
+        <div class="stats-row">
+          <div class="stat card"><span class="stat-num" id="stat-words">0</span><span class="stat-label">words today</span></div>
+          <div class="stat card"><span class="stat-num" id="stat-dictations">0</span><span class="stat-label">dictations today</span></div>
+          <div class="stat card"><span class="stat-num" id="stat-wpm">0</span><span class="stat-label">avg words / min</span></div>
+          <div class="stat card"><span class="stat-num" id="stat-saved">0m</span><span class="stat-label">typing time saved</span></div>
+        </div>
+        <div class="card list-card">
+          <div class="card-head">
+            <h2>History</h2>
+            <div class="head-tools">
+              <input id="history-search" class="input search" type="search" placeholder="Search transcripts" aria-label="Search transcripts">
+              <button id="history-clear" class="btn btn-ghost" type="button">Clear all</button>
+            </div>
+          </div>
+          <ul id="history-list" class="history-list"></ul>
+          <p id="history-empty" class="empty muted">No dictations yet. They will land here and never leave this computer.</p>
+        </div>
+      </section>
+
+      <section class="view" id="view-words" role="tabpanel" aria-labelledby="tab-words" hidden>
+        <div class="page-head">
+          <p>Teach Yapp the names you use and shortcuts for text you repeat. Changes apply to the next dictation.</p>
+          <div class="save-group">
+            <span id="words-note" class="muted small"></span>
+            <button id="words-save" class="btn btn-primary" type="button">Save changes</button>
+          </div>
+        </div>
+        <div class="grid-2 equal">
+          <div class="card">
+            <div class="card-head">
+              <h2>Dictionary</h2>
+              <span class="muted small">Fix words Yapp keeps mishearing</span>
+            </div>
+            <div id="dictionary-rows" class="pair-rows"></div>
+            <button id="dictionary-add" class="btn btn-ghost" type="button">Add word</button>
+          </div>
+          <div class="card">
+            <div class="card-head">
+              <h2>Snippets</h2>
+              <span class="muted small">Say a trigger, insert a whole block</span>
+            </div>
+            <div id="snippets-rows" class="pair-rows"></div>
+            <button id="snippets-add" class="btn btn-ghost" type="button">Add snippet</button>
+          </div>
+        </div>
+        <div class="card preview-card">
+          <div class="card-head">
+            <h2>Try it</h2>
+            <span class="muted small">Uses your saved settings and words</span>
+          </div>
+          <textarea id="preview-in" class="input textarea" rows="3" placeholder="um so the meeting moved to thursday actually friday, comma new line dont forget the demo"></textarea>
+          <div class="preview-actions">
+            <button id="preview-run" class="btn btn-primary" type="button">Preview clean-up</button>
+            <span id="preview-enter" class="muted small" hidden>+ presses Enter at the end</span>
+          </div>
+          <div id="preview-out" class="preview-out is-empty">Cleaned text will appear here.</div>
+        </div>
+      </section>
+
+      <section class="view" id="view-settings" role="tabpanel" aria-labelledby="tab-settings" hidden>
+        <div class="grid-2 equal">
+          <div class="card">
+            <div class="card-head"><h2>Dictation</h2></div>
+            <div class="field">
+              <span class="field-label">Talk keys</span>
+              <div id="keys-capture" class="key-capture">
+                <span id="keys-chord" class="chord"></span>
+                <button id="keys-change" class="btn btn-ghost" type="button">Change shortcut</button>
+              </div>
+              <p class="hint" id="keys-hint">Click Change, hold the keys you want, then let go. Esc cancels.</p>
+            </div>
+            <div class="field">
+              <label class="field-label" for="mic-select">Microphone</label>
+              <div class="inline-row">
+                <select id="mic-select" class="input select"></select>
+                <button id="mic-refresh" class="btn btn-ghost" type="button">Refresh</button>
+              </div>
+            </div>
+            <div class="field">
+              <label class="field-label" for="lang-select">Spoken language</label>
+              <select id="lang-select" class="input select"></select>
+            </div>
+            <div class="toggles">
+              <label class="toggle">
+                <input type="checkbox" id="set-handsfree">
+                <span class="toggle-track"></span>
+                <span class="toggle-text"><strong>Hands-free</strong><small>Tap the talk keys to keep recording, tap again to finish.</small></span>
+              </label>
+              <label class="toggle">
+                <input type="checkbox" id="set-autopaste">
+                <span class="toggle-track"></span>
+                <span class="toggle-text"><strong>Paste automatically</strong><small>Otherwise the text is only copied to the clipboard.</small></span>
+              </label>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head"><h2>Text clean-up</h2></div>
+            <div class="toggles">
+              <label class="toggle">
+                <input type="checkbox" id="set-cleanup">
+                <span class="toggle-track"></span>
+                <span class="toggle-text"><strong>Smart clean-up</strong><small>Spacing, casing, spoken punctuation, false starts and fillers. Off = raw transcript.</small></span>
+              </label>
+              <label class="toggle sub" id="toggle-fillers">
+                <input type="checkbox" id="set-fillers">
+                <span class="toggle-track"></span>
+                <span class="toggle-text"><strong>Remove filler words</strong><small>Strips “um”, “uh”, “hmm”.</small></span>
+              </label>
+              <label class="toggle sub" id="toggle-commands">
+                <input type="checkbox" id="set-commands">
+                <span class="toggle-track"></span>
+                <span class="toggle-text"><strong>Spoken commands</strong><small>“comma”, “new line”, “press enter” and friends.</small></span>
+              </label>
+              <label class="toggle sub" id="toggle-capitalize">
+                <input type="checkbox" id="set-capitalize">
+                <span class="toggle-track"></span>
+                <span class="toggle-text"><strong>Sentence case</strong><small>Capitalize sentence starts and the word “I”.</small></span>
+              </label>
+            </div>
+            <div class="field">
+              <span class="field-label">Appearance</span>
+              <div class="segmented" id="theme-seg" role="group" aria-label="Theme">
+                <button type="button" data-theme="system">System</button>
+                <button type="button" data-theme="light">Light</button>
+                <button type="button" data-theme="dark">Dark</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card system-card">
+          <div class="card-head">
+            <h2>System</h2>
+            <button id="engine-recheck" class="btn btn-ghost" type="button">Check again</button>
+          </div>
+          <dl class="kv">
+            <dt>Speech engine</dt>
+            <dd id="sys-engine">Checking…</dd>
+            <dt>Voice helper</dt>
+            <dd id="sys-helper">Checking…</dd>
+            <dt>Data file</dt>
+            <dd id="sys-data" class="mono small"></dd>
+          </dl>
+          <div class="inline-row">
+            <button id="open-data" class="btn btn-ghost" type="button">Open data folder</button>
+            <button id="open-repo" class="btn btn-ghost" type="button">Project on GitHub</button>
+            <span class="muted small" id="about-line"></span>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="statusbar">
+      <span id="status-dot" class="dot" aria-hidden="true"></span>
+      <span id="status-text" class="status-text">Starting…</span>
+      <span id="status-key" class="status-key"></span>
+    </footer>
+  </div>
+  <script src="app.js"></script>
+</body>
+</html>
