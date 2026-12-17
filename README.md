@@ -11,7 +11,8 @@ Yapp is an independent, clean-room project inspired by [Voxa](https://github.com
 ## Features
 
 - **Talk keys** - hold a chord (default `Left Ctrl + Left Alt`, up to 3 keys) and speak. Release to transcribe and paste. A quick tap toggles hands-free listening; tap again to finish. `Esc` cancels a recording.
-- **On-device transcription** - whisper.cpp with a GGML model (`ggml-small.en.bin` by default), multi-threaded, language selectable (English, auto, Spanish, French, German, Italian, Portuguese, Dutch, Russian, Hindi, Japanese, Korean, Chinese).
+- **On-device transcription** - whisper.cpp with a GGML model (`ggml-small.en.bin` by default), multi-threaded, language selectable (English, Hinglish, auto, Spanish, French, German, Italian, Portuguese, Dutch, Russian, Hindi, Japanese, Korean, Chinese). A warm whisper-server keeps the model in memory, so each dictation only pays for decoding.
+- **Hinglish** - Hindi + English speech typed in Roman letters ("kal meeting hai"): pick Hinglish in Settings. It uses the multilingual model with a Roman-script prompt, plus a rule-based Devanagari-to-Latin fallback.
 - **Clean-up** - removes fillers ("um", "uh", ...) and stuttered words, resolves self-corrections ("actually", "no wait", "I mean"), supports "scratch that" / "delete that", turns spoken punctuation into symbols, and fixes capitalization.
 - **Spoken commands** - `new line`, `new paragraph`, `comma`, `period`, `question mark`, `exclamation mark`, `full stop`, `open/close parenthesis`, `open/close bracket`, `open/close brace`, `open/close quote`, `ellipsis`, `semicolon`, `colon`, `dash`, `press tab`, `press enter`.
 - **Dictionary and snippets** - replace words or phrases after transcription; dictionary targets are also passed to whisper as a prompt so names come out right the first time. Snippets expand a spoken trigger into a longer block of text. Try them on the spot in the Words tab.
@@ -24,7 +25,7 @@ Yapp is an independent, clean-room project inspired by [Voxa](https://github.com
 - Windows 10/11 (x64)
 - [Node.js](https://nodejs.org) 18 or newer (tested on Node 24)
 - .NET Framework 4 `csc.exe` (ships with Windows) to build the small native helper
-- About 500 MB of disk for the default model
+- About 500 MB per model (English-only by default, multilingual optional)
 
 ## Quick start
 
@@ -35,7 +36,13 @@ npm run build:helper   # compiles helpers\YappHelper.cs to bin\yapp-helper.exe
 npm start
 ```
 
-If the engine and model are already on disk, `setup` skips the download. Options:
+If the engine and model are already on disk, `setup` skips the download. For Hinglish, Hindi or any non-English language, also fetch the multilingual model once:
+
+```powershell
+npm run setup -- -Model small
+```
+
+Options:
 
 ```powershell
 npm run setup -- -Model base.en          # smaller, faster, less accurate model
@@ -74,7 +81,7 @@ Recordings under 0.3 seconds or with no speech energy are discarded without call
 | --- | --- | --- |
 | Talk keys | Left Ctrl + Left Alt | 1-3 keys; `Esc` cannot be used |
 | Microphone | System default | Names come from WinMM and are capped at 31 characters by Windows |
-| Language | English | `auto` lets whisper detect it |
+| Language | English | English uses the `.en` model; Hinglish, Hindi and other languages need the multilingual model (`npm run setup -- -Model small`); `auto` detects it |
 | Hands-free tap | On | Off means hold-to-talk only |
 | Paste automatically | On | Off copies to the clipboard instead |
 | Clean up dictation | On | Master switch; off keeps raw whisper output |
@@ -114,7 +121,9 @@ helpers/YappHelper.cs   C# 5 helper (csc.exe): low-level keyboard hook, WinMM wa
 src/main.js             Electron main: window, tray, settings store, capture pipeline
 src/dictation.js        Talk-key state machine (idle -> starting -> recording/locked -> stopping)
 src/helper.js           Line-protocol client for the helper (spawn, restart with backoff, events)
-src/whisper.js          whisper-cli runner and output parser
+src/engine.js           Persistent whisper-server client (warm model, per-request language/prompt)
+src/whisper.js          whisper-cli fallback runner, server JSON parser, noise filtering
+src/hinglish.js         Dependency-free Devanagari -> Latin transliteration
 src/cleanup.js          Pure, rule-based transcript cleanup
 src/audio.js            WAV loudness stats used to skip silent recordings
 src/history.js          History entries, search, stats
@@ -130,7 +139,7 @@ The helper owns the global keyboard hook and the microphone, so recording starts
 ## Limitations
 
 - Not packaged yet - run from source with `npm start`. `electron-builder` packaging is on the roadmap.
-- CPU-only inference: a short sentence typically takes a few seconds depending on the machine. `ggml-base.en.bin` is lighter; larger models can be used by pointing `YAPP_WHISPER_MODEL` at them.
+- CPU-only inference: once the engine is warm, a typical sentence takes a couple of seconds depending on the machine. The model loads once at startup; the first dictation after launch can be slower. `ggml-base.en.bin` is lighter; larger models can be used by pointing `YAPP_WHISPER_MODEL` at them.
 - Windows only (the helper uses WinMM and Win32 hooks).
 - Microphone names are truncated at 31 characters by WinMM.
 - No auto-start with Windows yet; use a shortcut in your Startup folder.

@@ -2,6 +2,26 @@
 
 All notable changes to Yapp are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.2.0] - 2026-12-18
+
+### Added
+
+- Hinglish language option: Hindi + English speech transcribed with the multilingual model and written in Roman letters, with a dependency-free Devanagari-to-Latin transliteration fallback and a Roman-script prompt to keep whisper in Latin script.
+- Multilingual model support: `ggml-small.bin` (and base/medium/large variants) are discovered next to the English models; `npm run setup -- -Model small` installs the multilingual model. English keeps using the `.en` model for speed and accuracy.
+- Persistent `whisper-server` engine: the model is loaded once at startup and kept warm, so dictations only pay for decoding. Automatic fallback to the one-shot CLI if the server is unavailable or crashes.
+- Model-aware status: Settings shows the model in use and whether the engine is warm; a clear hint appears when a language needs the multilingual model.
+- `YAPP_WHISPER_SERVER` environment variable and `serverPath`/`pickModel` engine resolution.
+
+### Changed
+
+- Faster dictation: warm-server decoding replaces a model load on every recording (roughly halves the wait on this machine).
+- `npm run setup` downloads with `curl.exe` when available (streams reliably, no progress-bar slowdown), falling back to `Invoke-WebRequest`.
+- Version bumped to 0.2.0.
+
+### Fixed
+
+- Whisper hallucinating on silent clips is already gated by loudness; Hinglish short clips additionally avoid the temperature-fallback loop via the Roman-script prompt.
+
 ## [0.1.0] - 2026-12-17
 
 First public version.

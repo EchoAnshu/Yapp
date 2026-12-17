@@ -24,11 +24,13 @@ Voxa ships **no license file**. Without a license, the code is all-rights-reserv
 | 8 | State races | Start/stop/cancel events can interleave with UI actions, producing overlapping or stuck recordings | Lost or duplicated dictations, recording that never stops | One `Dictation` state machine owns every transition (`idle`, `starting`, `recording`, `locked`, `stopping`), with start/stop timeouts, cancel-arming in the helper, a pipeline counter in main, and the UI talking to the same machine |
 | 9 | Persistence | Settings and history written without a graceful flush; corrupt data is trusted | Lost data on exit, crashes on malformed files | Atomic write (temp file + rename), 200 ms debounce, forced flush on `will-quit`, and full sanitisation of every loaded field |
 | 10 | Privacy in the UI | Loads Google Fonts from the network | Page load leaks to a third party for no functional reason | System font stacks only; CSP blocks all remote resources |
-| 11 | Structure and tests | Most of the interface is inline in one HTML file; no automated tests | Hard to change safely | Split into pure modules (`cleanup`, `history`, `config`, `keys`, `audio`, ...) with 77 Node tests, plus an Electron smoke test and an end-to-end harness used during development |
+| 11 | Structure and tests | Most of the interface is inline in one HTML file; no automated tests | Hard to change safely | Split into pure modules (`cleanup`, `history`, `config`, `keys`, `audio`, `hinglish`, ...) with 91 Node tests, plus an Electron smoke test and an end-to-end harness used during development |
 
 ## Behaviour we added or improved
 
 - **Hallucination guard** - whisper tends to invent words ("Okay.", "you") on silence. Yapp measures the recording's loudness (`src/audio.js`) and skips transcription when there is no speech energy, in addition to dropping clips under 0.3 seconds.
+- **Warm engine** - a persistent whisper-server process keeps the model loaded, so dictation pays only for decoding; a Roman-script prompt also avoids whisper's temperature-fallback loop on short Hinglish clips. The CLI remains as a fallback.
+- **Hinglish** - Hindi + English speech in Roman letters. The multilingual model transcribes with `language=hi`, a Roman-script prompt keeps the output in Latin letters, and a dependency-free transliterator (`src/hinglish.js`) converts any Devanagari that slips through.
 - **Dictionary as prompt** - dictionary targets are passed to whisper as an initial prompt, so names are spelled correctly before clean-up even runs.
 - **Self-corrections** - "actually ...", "no wait ...", "I mean ..." and "scratch that" / "delete that" edit the sentence in place instead of being transcribed literally.
 - **Hands-free tap** - a short tap locks recording on; the next tap of the talk keys finishes. No separate key needed.

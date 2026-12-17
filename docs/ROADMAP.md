@@ -1,9 +1,11 @@
 # Roadmap
 
-## 0.1.0 - current
+## 0.2.0 - current
 
 - Hold-to-talk and hands-free dictation with rebindable talk keys
 - Local whisper.cpp transcription, multi-threaded, language selection
+- Hinglish (Hindi + English in Roman letters) with multilingual model, Roman-script prompt and Devanagari-to-Latin fallback
+- Persistent warm whisper-server for fast per-dictation decoding, with CLI fallback
 - Rule-based clean-up: fillers, stutters, backtracks, "scratch that", spoken punctuation, capitalization
 - Dictionary (also used as whisper prompt) and snippets with live preview
 - Searchable history with stats, copy and delete
@@ -12,10 +14,10 @@
 
 ## Next
 
-- **Packaging** - portable exe and NSIS installer via electron-builder; bundle `yapp-helper.exe`; evaluate code signing (helper and app are unsigned today, so SmartScreen will warn).
-- **Persistent engine** - keep the model resident (whisper.cpp server mode or a long-lived process) to cut per-dictation latency from "model load + decode" to "decode".
+- **Packaging** - portable exe and NSIS installer via electron-builder; bundle `yapp-helper.exe` and both models; evaluate code signing (helper and app are unsigned today, so SmartScreen will warn).
 - **Start with Windows** - optional tray setting.
-- **Model manager** - show installed models and offer `base.en` / `small.en` / others from the Settings tab instead of `npm run setup`.
+- **Model manager** - show installed models and offer `base.en` / `small.en` / multilingual `small` / others from the Settings tab instead of `npm run setup`.
+- **Hinglish polish** - improve schwa handling and add common loanword spellings to the transliterator; optionally learn corrections from the dictionary.
 - **Sound cues** - short start/stop ticks, with a mute setting.
 - **Streaming preview** - show partial text while the keys are held, then finalize on release.
 - **App-aware paste** - send `Ctrl+Shift+V` in terminals and other apps that do not accept `Ctrl+V`.
