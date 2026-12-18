@@ -1,7 +1,7 @@
 {
   "name": "yapp",
   "productName": "Yapp",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "Hold a key, speak, release. Private local voice dictation for Windows.",
   "main": "src/main.js",
   "author": "anshu",

@@ -87,7 +87,7 @@ Recordings under 0.3 seconds or with no speech energy are discarded without call
 | --- | --- | --- |
 | Talk keys | Left Ctrl + Left Alt | 1-3 keys; `Esc` cannot be used |
 | Microphone | System default | Names come from WinMM and are capped at 31 characters by Windows |
-| Language | English | English uses the `.en` model locally; Hinglish, Hindi and other languages need the multilingual model locally (`npm run setup -- -Model small`), or Groq cloud; `auto` detects it |
+| Language | English | English uses the `.en` model locally; Hinglish, Hindi and other languages need the multilingual model locally (`npm run setup -- -Model small`), or Groq cloud; `auto` detects the language and converts Devanagari results to Roman letters (pick Hindi to keep Devanagari) |
 | Transcription engine | On this computer | `On this computer` = whisper.cpp locally; `Groq cloud` = upload to Groq `whisper-large-v3` (or `whisper-large-v3-turbo`) with your API key |
 | Groq API key | empty | Stored encrypted in `yapp.json` via OS secure storage; never shown again after saving; Remove deletes it |
 | Hands-free tap | On | Off means hold-to-talk only |

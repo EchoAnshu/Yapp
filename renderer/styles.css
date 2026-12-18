@@ -302,6 +302,7 @@ h2 {
 .chip-plus { color: var(--muted); font-size: 12px; }
 
 .lang-row { margin-top: 10px; }
+.lang-hint { margin-top: 6px; max-width: 380px; }
 
 .select-sm {
   width: auto;

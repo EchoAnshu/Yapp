@@ -14,7 +14,7 @@ const { analyzeWav, isSilent } = require('./audio');
 const { transcribe } = require('./whisper');
 const { EngineServer } = require('./engine');
 const { transcribeGroq, cleanKey, GROQ_CONSOLE_URL } = require('./cloud');
-const { toLatin } = require('./hinglish');
+const { toLatin, shouldRomanize } = require('./hinglish');
 const { HelperClient } = require('./helper');
 const { Dictation } = require('./dictation');
 const { resolveEngine, resolveHelper, pickModel } = require('./paths');
@@ -314,7 +314,7 @@ function run() {
         setError('No speech detected. Check that your microphone is not muted.');
         return;
       }
-      if (settings.language === 'hinglish') raw = toLatin(raw);
+      if (shouldRomanize(settings.language, raw)) raw = toLatin(raw);
 
       const cleaned = cleanText(raw, cleanOptions());
       const text = cleaned.text;

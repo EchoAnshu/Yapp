@@ -48,6 +48,15 @@ function isWordBoundary(next) {
   return !isDevanagari(next);
 }
 
+// Hinglish mode always writes Roman letters. Auto-detect normally keeps the
+// model's script, but a Devanagari result is converted too so mixed Hindi and
+// English dictation does not suddenly switch to matras. Explicit Hindi keeps
+// Devanagari.
+function shouldRomanize(language, text) {
+  if (language === 'hinglish') return true;
+  return language === 'auto' && DEVANAGARI.test(String(text == null ? '' : text));
+}
+
 function toLatin(text) {
   const chars = Array.from(String(text == null ? '' : text));
   let out = '';
@@ -104,4 +113,4 @@ function toLatin(text) {
   return out.replace(/ {2,}/g, ' ');
 }
 
-module.exports = { toLatin };
+module.exports = { toLatin, shouldRomanize };

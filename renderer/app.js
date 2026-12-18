@@ -179,6 +179,13 @@
     return !!(s && s.cloud && s.cloud.mode === 'groq');
   }
 
+  function languageHint(lang) {
+    if (lang === 'hinglish') return 'Hindi and English, written in Roman letters.';
+    if (lang === 'auto') return 'Auto-detect can return Hindi in Devanagari. Choose Hinglish to always get Roman letters.';
+    if (lang === 'hi') return 'Hindi, written in Devanagari. Choose Hinglish for Roman letters.';
+    return '';
+  }
+
   function renderStatus() {
     const s = app.status;
     if (!s || !app.data) return;
@@ -290,6 +297,7 @@
         : 'Hold your talk keys, speak normally, then let go. Your voice is transcribed on this computer and pasted where the cursor is.';
     }
     renderChord();
+    $('studio-lang-hint').textContent = languageHint(app.data ? app.data.settings.language : '');
   }
 
   function renderPadTime() {
@@ -648,6 +656,7 @@
     renderMicOptions();
     $('lang-select').value = s.language;
     $('studio-lang').value = s.language;
+    $('lang-hint').textContent = languageHint(s.language);
     renderChord();
   }
 

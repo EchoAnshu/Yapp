@@ -2,6 +2,17 @@
 
 All notable changes to Yapp are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.3.2] - 2026-12-18
+
+### Fixed
+
+- Auto-detect no longer pastes Hindi in Devanagari: transcripts that come back in Devanagari are converted to Roman Hinglish (explicit "Hindi" still keeps Devanagari).
+- The Spoken language selector now explains the script for Hinglish, Auto-detect and Hindi on both Studio and Settings.
+
+### Changed
+
+- Version bumped to 0.3.2.
+
 ## [0.3.1] - 2026-12-18
 
 ### Fixed
