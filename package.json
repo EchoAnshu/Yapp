@@ -1,7 +1,7 @@
 {
   "name": "yapp",
   "productName": "Yapp",
-  "version": "0.3.3",
+  "version": "0.4.0",
   "description": "Hold a key, speak, release. Private local voice dictation for Windows.",
   "main": "src/main.js",
   "author": "anshu",
@@ -13,9 +13,63 @@
     "build:helper": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-helper.ps1",
     "icons": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/make-icons.ps1",
     "test": "node --test",
-    "smoke": "electron . --smoke"
+    "smoke": "electron . --smoke",
+    "dist": "electron-builder --win"
   },
   "devDependencies": {
-    "electron": "45.8.1"
+    "electron": "45.8.1",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "com.yapp.dictation",
+    "productName": "Yapp",
+    "compression": "store",
+    "copyright": "Copyright (c) 2026 anshu",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "src/**/*",
+      "renderer/**/*",
+      "assets/**/*"
+    ],
+    "extraResources": [
+      {
+        "from": "bin/yapp-helper.exe",
+        "to": "bin/yapp-helper.exe"
+      },
+      {
+        "from": "bin/whisper",
+        "to": "bin/whisper"
+      },
+      {
+        "from": "bin/models",
+        "to": "bin/models"
+      },
+      {
+        "from": "THIRD_PARTY_NOTICES.md",
+        "to": "THIRD_PARTY_NOTICES.md"
+      },
+      {
+        "from": "LICENSE",
+        "to": "LICENSE"
+      }
+    ],
+    "win": {
+      "target": [
+        "nsis",
+        "portable"
+      ],
+      "icon": "assets/icon.png"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "artifactName": "Yapp-Setup-${version}.${ext}"
+    },
+    "portable": {
+      "artifactName": "Yapp-${version}-portable.${ext}"
+    }
   }
 }

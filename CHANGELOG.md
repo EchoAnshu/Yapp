@@ -2,6 +2,17 @@
 
 All notable changes to Yapp are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.4.0] - 2026-12-18
+
+### Added
+
+- Windows packaging with electron-builder: `dist\Yapp-Setup-<version>.exe` (per-user NSIS installer with selectable folder and shortcuts) and `dist\Yapp-<version>-portable.exe` (single-file portable). Both bundle `yapp-helper.exe`, `whisper-cli.exe`/`whisper-server.exe` with DLLs, and the `ggml-small.en.bin` + `ggml-small.bin` models, so packaged installs work offline without `npm run setup`.
+- `npm run dist` script and `build` configuration in `package.json`; `electron-builder` added as a dev dependency.
+
+### Changed
+
+- Version bumped to 0.4.0. Builds are unsigned, so Windows SmartScreen warns until code signing is configured.
+
 ## [0.3.3] - 2026-12-18
 
 ### Changed
