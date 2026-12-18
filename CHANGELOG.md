@@ -2,6 +2,28 @@
 
 All notable changes to Yapp are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.3.0] - 2026-12-18
+
+### Added
+
+- Optional Groq cloud engine: Settings -> Transcription engine switches between local whisper.cpp and Groq's `whisper-large-v3` / `whisper-large-v3-turbo`. Much better Hindi, Hinglish and non-English accuracy, plus faster transcription on slow CPUs.
+- Encrypted API key storage: the Groq key is encrypted with Electron `safeStorage` (Windows DPAPI) into `yapp.json`, never sent to the renderer, never logged, and removable from Settings.
+- Spoken-language quick selector on the Studio screen, kept in sync with the Settings select.
+- Cloud-aware UI: engine card with model picker, key status, "Get a free key" link; status bar, talk pad, hints and System card describe the active engine and never claim "stays on this computer" while Groq is on.
+- `src/cloud.js` client with key validation/unquoting, Hinglish -> `hi` mapping, friendly HTTP/network/timeout errors, and tests including an env-gated live Groq check (`YAPP_TEST_GROQ_KEY`).
+- IPC methods `setGroqKey`, `clearGroqKey` and `openGroqConsole`.
+
+### Changed
+
+- Hinglish prompt is now an explicit instruction with a Roman-script example ("Transcribe Hindi and English exactly as spoken. Write everything in Roman letters..."), which tested better against Windows Hindi TTS than the previous short hint.
+- Local whisper-server is stopped when Groq cloud is selected so the model memory is freed; switching back re-warms it.
+- Store sanitizer keeps only a base64-encoded encrypted `cloudKey` (4000 char cap); settings sanitize `engine` and `groqModel`.
+- Version bumped to 0.3.0.
+
+### Notes
+
+- Local Hindi/Hinglish was tested with Microsoft Hemant/Kalpana/Heera TTS: the local `small` model transcribes Hindi but mishears words ("aasakti hai", "habh rahi") and the Devanagari-to-Latin fallback is mechanical ("miting", "kanpharm"). Groq large-v3 is recommended for Hinglish.
+
 ## [0.2.0] - 2026-12-18
 
 ### Added
