@@ -1,6 +1,6 @@
 'use strict';
 
-const { app, BrowserWindow, Tray, Menu, nativeImage, ipcMain, shell } = require('electron');
+const { app, BrowserWindow, Tray, Menu, nativeImage, ipcMain, shell, safeStorage } = require('electron');
 const crypto = require('crypto');
 const fs = require('fs');
 const os = require('os');
@@ -13,6 +13,7 @@ const { cleanText } = require('./cleanup');
 const { analyzeWav, isSilent } = require('./audio');
 const { transcribe } = require('./whisper');
 const { EngineServer } = require('./engine');
+const { transcribeGroq, cleanKey, GROQ_CONSOLE_URL } = require('./cloud');
 const { toLatin } = require('./hinglish');
 const { HelperClient } = require('./helper');
 const { Dictation } = require('./dictation');
@@ -96,16 +97,34 @@ function run() {
     return pickModel(engine, store.data.settings.language);
   }
 
+  function cloudMode() {
+    return store.data.settings.engine === 'groq';
+  }
+
+  async function cloudKey() {
+    const saved = store.data.cloudKey;
+    if (!saved) throw new Error('Add your Groq API key in Settings.');
+    try {
+      const res = await safeStorage.decryptStringAsync(Buffer.from(saved, 'base64'));
+      return res.result;
+    } catch {
+      throw new Error('Saved Groq key could not be read. Re-enter it in Settings.');
+    }
+  }
+
   function getStatus() {
     const busy = state.pipeline > 0;
+    const settings = store.data.settings;
     const modelPath = modelForLanguage();
+    const cloud = { mode: settings.engine, model: settings.groqModel, hasKey: !!store.data.cloudKey };
     return {
       phase: state.phase === 'idle' && busy ? 'processing' : state.phase,
       locked: state.locked,
       queued: state.pipeline,
       helperReady: state.helperReady,
       hookOk: state.hookOk,
-      engineReady: !!(engine.cliPath && modelPath),
+      engineReady: cloud.mode === 'groq' ? cloud.hasKey : !!(engine.cliPath && modelPath),
+      cloud,
       engine: {
         cliPath: engine.cliPath,
         modelPath,
@@ -159,6 +178,10 @@ function run() {
 
   function warmServer() {
     if (!server || SMOKE) return;
+    if (cloudMode()) {
+      server.stop();
+      return;
+    }
     const modelPath = modelForLanguage();
     if (!modelPath || !server.available()) return;
     server.ensure(modelPath, store.data.settings.language).catch((err) => {
@@ -188,9 +211,9 @@ function run() {
     const settings = store.data.settings;
     const words = store.data.dictionary.map((item) => item.to).filter(Boolean).slice(0, 40);
     if (settings.language === 'hinglish') {
-      // A roman-script sample keeps whisper in Latin letters and stops it
-      // falling into its silence-hallucination loop on short clips.
-      const hint = 'Hinglish in Roman letters, like: haan bhai, kal milte hain.';
+      // An explicit roman-script instruction keeps whisper in Latin letters
+      // and stops it falling into its silence-hallucination loop on short clips.
+      const hint = 'Transcribe Hindi and English exactly as spoken. Write everything in Roman letters. Example: haan bhai, kal meeting hai.';
       return words.length ? hint + ' ' + words.join(', ') + '.' : hint;
     }
     return words.length ? words.join(', ') + '.' : '';
@@ -220,21 +243,40 @@ function run() {
     syncStatus();
     try {
       const settings = store.data.settings;
-      const modelPath = modelForLanguage();
-      if (!modelPath) {
-        throw new Error(
-          settings.language === 'en' || settings.language === 'auto'
-            ? 'Speech model not found. Run "npm run setup".'
-            : 'Model for this language is not installed. Run "npm run setup -- -Model small".'
-        );
-      }
       const prompt = buildPrompt();
       let raw = '';
-      if (server && server.available()) {
-        try {
-          raw = await server.transcribe({ modelPath, language: settings.language, prompt, wav: wavBuffer });
-        } catch (serverErr) {
-          if (!engine.cliPath) throw serverErr;
+      if (settings.engine === 'groq') {
+        raw = await transcribeGroq({
+          apiKey: await cloudKey(),
+          model: settings.groqModel,
+          language: settings.language,
+          prompt,
+          wav: wavBuffer
+        });
+      } else {
+        const modelPath = modelForLanguage();
+        if (!modelPath) {
+          throw new Error(
+            settings.language === 'en' || settings.language === 'auto'
+              ? 'Speech model not found. Run "npm run setup".'
+              : 'Model for this language is not installed. Run "npm run setup -- -Model small".'
+          );
+        }
+        if (server && server.available()) {
+          try {
+            raw = await server.transcribe({ modelPath, language: settings.language, prompt, wav: wavBuffer });
+          } catch (serverErr) {
+            if (!engine.cliPath) throw serverErr;
+            raw = (await transcribe({
+              cliPath: engine.cliPath,
+              modelPath,
+              wavPath,
+              language: settings.language,
+              prompt,
+              threads: THREADS
+            })).raw;
+          }
+        } else {
           raw = (await transcribe({
             cliPath: engine.cliPath,
             modelPath,
@@ -244,15 +286,6 @@ function run() {
             threads: THREADS
           })).raw;
         }
-      } else {
-        raw = (await transcribe({
-          cliPath: engine.cliPath,
-          modelPath,
-          wavPath,
-          language: settings.language,
-          prompt,
-          threads: THREADS
-        })).raw;
       }
       if (!raw) return;
       if (settings.language === 'hinglish') raw = toLatin(raw);
@@ -473,7 +506,7 @@ function run() {
         commit();
         if (JSON.stringify(next.holdKeys) !== JSON.stringify(before.holdKeys)) applyKeys();
         if (next.micName !== before.micName) warmMic();
-        if (next.language !== before.language) warmServer();
+        if (next.language !== before.language || next.engine !== before.engine) warmServer();
         pushData();
         syncStatus();
         return next;
@@ -552,6 +585,29 @@ function run() {
       copyText: (text) => {
         if (typeof text !== 'string' || !text) return false;
         return helper ? helper.copy(text.slice(0, 20000)) : false;
+      },
+      setGroqKey: async (value) => {
+        const key = cleanKey(typeof value === 'string' ? value : '');
+        if (!key) {
+          return { ok: false, error: 'That does not look like a Groq API key. It usually starts with "gsk_".' };
+        }
+        if (!(await safeStorage.isAsyncEncryptionAvailable())) {
+          return { ok: false, error: 'Secure storage is unavailable on this system, so the key was not saved.' };
+        }
+        store.data.cloudKey = (await safeStorage.encryptStringAsync(key)).toString('base64');
+        commit();
+        syncStatus();
+        return { ok: true };
+      },
+      clearGroqKey: () => {
+        store.data.cloudKey = '';
+        commit();
+        syncStatus();
+        return { ok: true };
+      },
+      openGroq: () => {
+        void shell.openExternal(GROQ_CONSOLE_URL);
+        return true;
       },
       openDataFolder: () => {
         void shell.openPath(app.getPath('userData'));

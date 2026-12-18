@@ -301,6 +301,17 @@ h2 {
 }
 .chip-plus { color: var(--muted); font-size: 12px; }
 
+.lang-row { margin-top: 10px; }
+
+.select-sm {
+  width: auto;
+  min-width: 150px;
+  max-width: 260px;
+  padding: 4px 8px;
+  font-size: 12.5px;
+  border-radius: 8px;
+}
+
 .link-btn {
   border: 0;
   background: none;
@@ -629,6 +640,7 @@ select.input { cursor: pointer; }
   color: var(--muted);
 }
 .hint { margin: 8px 0 0; font-size: 12px; color: var(--muted); line-height: 1.45; }
+.hint.is-bad { color: var(--warn); }
 .inline-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .inline-row .select { flex: 1; min-width: 180px; }
 
@@ -707,6 +719,10 @@ select.input { cursor: pointer; }
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
 }
 .segmented button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+.engine-card { margin-top: 18px; }
+.engine-detail { margin-top: 4px; }
+.inline-row .input.grow { flex: 1; min-width: 220px; width: auto; }
 
 .system-card { margin-top: 18px; }
 .kv {

@@ -29,13 +29,17 @@
       <section class="view is-active" id="view-studio" role="tabpanel" aria-labelledby="tab-studio">
         <div class="hero card">
           <div class="hero-copy">
-            <p class="eyebrow">Local voice typing</p>
+            <p class="eyebrow" id="studio-eyebrow">Local voice typing</p>
             <h1>Say it. <em>Yapp</em> writes it.</h1>
             <p class="lede" id="studio-hint">Hold your talk keys, speak normally, then let go. Your voice is transcribed on this computer and pasted where the cursor is.</p>
             <div class="chord-row">
               <span class="muted">Talk keys</span>
               <span id="studio-chord" class="chord"></span>
               <button class="link-btn" type="button" data-goto="settings">Change</button>
+            </div>
+            <div class="chord-row lang-row">
+              <label class="muted" for="studio-lang">Spoken language</label>
+              <select id="studio-lang" class="input select select-sm"></select>
             </div>
           </div>
           <div class="hero-pad">
@@ -211,6 +215,34 @@
                 <button type="button" data-theme="dark">Dark</button>
               </div>
             </div>
+          </div>
+        </div>
+
+        <div class="card engine-card">
+          <div class="card-head"><h2>Transcription engine</h2></div>
+          <div class="segmented" id="engine-seg" role="group" aria-label="Transcription engine">
+            <button type="button" data-engine="local">On this computer</button>
+            <button type="button" data-engine="groq">Groq cloud</button>
+          </div>
+          <p class="hint" id="engine-hint"></p>
+          <div id="groq-box" class="engine-detail" hidden>
+            <div class="field">
+              <label class="field-label" for="groq-model">Cloud model</label>
+              <select id="groq-model" class="input select">
+                <option value="whisper-large-v3">whisper-large-v3 — most accurate for Hindi and Hinglish</option>
+                <option value="whisper-large-v3-turbo">whisper-large-v3-turbo — faster and cheaper</option>
+              </select>
+            </div>
+            <div class="field">
+              <label class="field-label" for="groq-key">Groq API key</label>
+              <div class="inline-row">
+                <input id="groq-key" class="input grow" type="password" autocomplete="off" spellcheck="false" placeholder="gsk_…">
+                <button id="groq-save" class="btn btn-primary" type="button">Save key</button>
+                <button id="groq-clear" class="btn btn-ghost" type="button">Remove</button>
+              </div>
+              <p class="hint" id="groq-key-hint"></p>
+            </div>
+            <p class="hint">While Groq cloud is on, recordings are uploaded to Groq for transcription. The key is encrypted on this computer and never shown again. <button id="open-groq" class="link-btn" type="button">Get a free key at console.groq.com</button></p>
           </div>
         </div>
 

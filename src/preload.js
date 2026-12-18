@@ -30,6 +30,9 @@ contextBridge.exposeInMainWorld('yapp', {
   previewCleanup: invoke('cleanup:preview'),
   recheckEngine: invoke('engine:recheck'),
   copyText: invoke('text:copy'),
+  setGroqKey: invoke('groq:set-key'),
+  clearGroqKey: invoke('groq:clear-key'),
+  openGroqConsole: invoke('app:open-groq'),
   openDataFolder: invoke('app:open-data-folder'),
   openRepo: invoke('app:open-repo'),
 

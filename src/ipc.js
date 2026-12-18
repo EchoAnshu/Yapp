@@ -33,6 +33,9 @@ function registerIpc(ipcMain, api, trustedFile) {
     'cleanup:preview': (text) => api.previewCleanup(text),
     'engine:recheck': () => api.recheckEngine(),
     'text:copy': (text) => api.copyText(text),
+    'groq:set-key': (key) => api.setGroqKey(key),
+    'groq:clear-key': () => api.clearGroqKey(),
+    'app:open-groq': () => api.openGroq(),
     'app:open-data-folder': () => api.openDataFolder(),
     'app:open-repo': () => api.openRepo()
   };

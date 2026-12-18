@@ -5,6 +5,8 @@ const { sanitizeHistory } = require('./history');
 
 const LANGUAGES = ['en', 'hinglish', 'auto', 'es', 'fr', 'de', 'it', 'pt', 'nl', 'ru', 'hi', 'ja', 'ko', 'zh'];
 const THEMES = ['system', 'light', 'dark'];
+const ENGINES = ['local', 'groq'];
+const GROQ_MODELS = ['whisper-large-v3', 'whisper-large-v3-turbo'];
 
 // Hinglish is Hindi+English speech written in Latin letters, so whisper gets
 // "hi" and the transcript is romanised afterwards.
@@ -18,13 +20,16 @@ const LIMITS = {
   snippets: 200,
   pairKey: 80,
   pairText: 400,
-  snippetText: 2000
+  snippetText: 2000,
+  cloudKey: 4000
 };
 
 const DEFAULT_SETTINGS = {
   holdKeys: ['ControlLeft', 'AltLeft'],
   micName: '',
   language: 'en',
+  engine: 'local',
+  groqModel: 'whisper-large-v3',
   handsFree: true,
   autoPaste: true,
   cleanup: true,
@@ -49,6 +54,8 @@ function sanitizeSettings(input, base) {
     holdKeys: holdKeys.length ? holdKeys : DEFAULT_SETTINGS.holdKeys.slice(),
     micName: (typeof rawMic === 'string' ? rawMic : '').trim().slice(0, LIMITS.micName),
     language: oneOf(pick('language'), LANGUAGES, 'en'),
+    engine: oneOf(pick('engine'), ENGINES, 'local'),
+    groqModel: oneOf(pick('groqModel'), GROQ_MODELS, GROQ_MODELS[0]),
     handsFree: bool(src.handsFree, bool(cur.handsFree, true)),
     autoPaste: bool(src.autoPaste, bool(cur.autoPaste, true)),
     cleanup: bool(src.cleanup, bool(cur.cleanup, true)),
@@ -75,13 +82,21 @@ function sanitizePairs(list, keyA, keyB, maxA, maxB, limit) {
 const sanitizeDictionary = (list) => sanitizePairs(list, 'from', 'to', LIMITS.pairKey, LIMITS.pairText, LIMITS.dictionary);
 const sanitizeSnippets = (list) => sanitizePairs(list, 'trigger', 'text', LIMITS.pairKey, LIMITS.snippetText, LIMITS.snippets);
 
+// The API key is stored encrypted (safeStorage) as base64, never in plain text.
+function sanitizeCloudKey(value) {
+  if (typeof value !== 'string') return '';
+  const key = value.trim();
+  return /^[A-Za-z0-9+/=]{20,4000}$/.test(key) ? key : '';
+}
+
 function sanitizeData(raw) {
   const src = isPlainObject(raw) ? raw : {};
   return {
     settings: sanitizeSettings(src.settings),
     dictionary: sanitizeDictionary(src.dictionary),
     snippets: sanitizeSnippets(src.snippets),
-    history: sanitizeHistory(src.history)
+    history: sanitizeHistory(src.history),
+    cloudKey: sanitizeCloudKey(src.cloudKey)
   };
 }
 
@@ -89,10 +104,13 @@ module.exports = {
   DEFAULT_SETTINGS,
   LANGUAGES,
   THEMES,
+  ENGINES,
+  GROQ_MODELS,
   LIMITS,
   whisperLanguage,
   sanitizeSettings,
   sanitizeDictionary,
   sanitizeSnippets,
+  sanitizeCloudKey,
   sanitizeData
 };

@@ -175,6 +175,10 @@
     $('status-key').textContent = names.join(' + ');
   }
 
+  function isCloud(s) {
+    return !!(s && s.cloud && s.cloud.mode === 'groq');
+  }
+
   function renderStatus() {
     const s = app.status;
     if (!s || !app.data) return;
@@ -189,11 +193,17 @@
       text = 'Global talk keys unavailable — use the talk pad';
       tone = 'is-warn';
     } else if (!s.engineReady) {
-      const lang = app.data.settings.language;
-      text =
-        lang === 'en' || lang === 'auto'
-          ? 'Speech engine not found — run "npm run setup"'
-          : 'Model for this language is missing — run "npm run setup -- -Model small"';
+      if (isCloud(s)) {
+        text = s.cloud.hasKey
+          ? 'Groq key could not be read — re-enter it in Settings'
+          : 'Add your Groq API key in Settings to start dictating';
+      } else {
+        const lang = app.data.settings.language;
+        text =
+          lang === 'en' || lang === 'auto'
+            ? 'Speech engine not found — run "npm run setup"'
+            : 'Model for this language is missing — run "npm run setup -- -Model small"';
+      }
       tone = 'is-warn';
     } else if (s.phase === 'starting') {
       text = 'Opening microphone…';
@@ -228,12 +238,20 @@
     pad.classList.toggle('is-locked', phase === 'locked');
     pad.classList.toggle('is-busy', phase === 'starting' || phase === 'stopping' || phase === 'processing');
     pad.disabled = !s.helperReady || !s.engineReady;
+    const cloud = isCloud(s);
 
     let label = 'Tap to talk';
-    let note = 'Hold your talk keys anywhere, or click the pad. Everything stays on this computer.';
+    let note = cloud
+      ? 'Hold your talk keys anywhere, or click the pad. Recordings are sent to Groq for transcription.'
+      : 'Hold your talk keys anywhere, or click the pad. Everything stays on this computer.';
     if (!s.helperReady) {
       label = 'Offline';
       note = 'The voice helper is not running. Restart Yapp, or run "npm run build:helper" if this is a fresh checkout.';
+    } else if (!s.engineReady && cloud) {
+      label = 'Add key';
+      note = s.cloud.hasKey
+        ? 'Groq cloud is selected, but the saved key cannot be read. Re-enter it under Settings → Transcription engine.'
+        : 'Groq cloud is selected. Add your Groq API key under Settings → Transcription engine to start dictating.';
     } else if (!s.engineReady) {
       label = 'Setup needed';
       note = 'No speech engine was found. Run "npm run setup" once to download the local whisper engine and model.';
@@ -251,18 +269,25 @@
       note = 'Saving the last words of the recording.';
     } else if (phase === 'processing') {
       label = 'Writing…';
-      note = s.queued > 1 ? s.queued + ' recordings in the queue, transcribed on this computer.' : 'Transcribing on this computer. Almost there.';
+      note = cloud
+        ? (s.queued > 1 ? s.queued + ' recordings in the queue, sent to Groq for transcription.' : 'Transcribing with Groq. Almost there.')
+        : (s.queued > 1 ? s.queued + ' recordings in the queue, transcribed on this computer.' : 'Transcribing on this computer. Almost there.');
     }
 
     $('pad-label').textContent = label;
     $('pad-note').textContent = note;
+    $('studio-eyebrow').textContent = cloud ? 'Groq cloud voice typing' : 'Local voice typing';
     const hint = $('studio-hint');
     if (!s.helperReady || !s.engineReady) {
       hint.textContent = note;
     } else if (!s.hookOk) {
-      hint.textContent = 'Global talk keys are unavailable on this system, so use the talk pad instead. Everything still runs on this computer.';
+      hint.textContent = cloud
+        ? 'Global talk keys are unavailable on this system, so use the talk pad instead. Recordings are still sent to Groq for transcription.'
+        : 'Global talk keys are unavailable on this system, so use the talk pad instead. Everything still runs on this computer.';
     } else {
-      hint.textContent = 'Hold your talk keys, speak normally, then let go. Your voice is transcribed on this computer and pasted where the cursor is.';
+      hint.textContent = cloud
+        ? 'Hold your talk keys, speak normally, then let go. Your voice is transcribed by Groq and pasted where the cursor is.'
+        : 'Hold your talk keys, speak normally, then let go. Your voice is transcribed on this computer and pasted where the cursor is.';
     }
     renderChord();
   }
@@ -595,12 +620,14 @@
   }
 
   function populateLanguages() {
-    const sel = $('lang-select');
-    sel.textContent = '';
-    for (const [value, label] of LANG_LABELS) {
-      const opt = el('option', null, label);
-      opt.value = value;
-      sel.append(opt);
+    for (const id of ['lang-select', 'studio-lang']) {
+      const sel = $(id);
+      sel.textContent = '';
+      for (const [value, label] of LANG_LABELS) {
+        const opt = el('option', null, label);
+        opt.value = value;
+        sel.append(opt);
+      }
     }
   }
 
@@ -620,14 +647,48 @@
     }
     renderMicOptions();
     $('lang-select').value = s.language;
+    $('studio-lang').value = s.language;
     renderChord();
+  }
+
+  function renderEngineCard() {
+    if (!app.data || !app.status) return;
+    const settings = app.data.settings;
+    const cloud = settings.engine === 'groq';
+    document.querySelectorAll('#engine-seg button').forEach((btn) => {
+      const on = btn.dataset.engine === settings.engine;
+      btn.classList.toggle('is-active', on);
+      btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+    $('engine-hint').textContent = cloud
+      ? 'Groq cloud transcribes with ' + settings.groqModel + ', which handles Hindi, English and Hinglish far better than the small local model. Needs an internet connection and an API key; every language works.'
+      : 'Local transcription runs whisper.cpp on this computer and nothing is uploaded. Hinglish on the local engine works best with the multilingual model (npm run setup -- -Model small).';
+    $('groq-box').hidden = !cloud;
+    $('groq-model').value = settings.groqModel;
+    const hasKey = !!(app.status.cloud && app.status.cloud.hasKey);
+    $('groq-clear').disabled = !hasKey;
+    $('groq-key').placeholder = hasKey ? 'Key saved (hidden) — paste a new key to replace' : 'gsk_…';
+    if (hasKey) {
+      $('groq-key-hint').textContent = 'A Groq API key is saved, encrypted on this computer. Paste a new key to replace it.';
+    } else {
+      $('groq-key-hint').textContent = 'No key saved yet. Create one at console.groq.com/keys and paste it here.';
+    }
+    $('groq-key-hint').classList.toggle('is-bad', cloud && !hasKey);
   }
 
   function renderSettingsSystem() {
     const s = app.status;
     if (!s) return;
     const engine = $('sys-engine');
-    if (s.engineReady) {
+    if (isCloud(s)) {
+      if (s.engineReady) {
+        engine.textContent = 'Ready · Groq cloud · ' + (s.cloud.model || 'whisper-large-v3') + ' · key saved';
+      } else {
+        engine.textContent = s.cloud.hasKey
+          ? 'Groq cloud · saved key could not be read. Re-enter it under Transcription engine.'
+          : 'Groq cloud · API key needed. Add it under Transcription engine.';
+      }
+    } else if (s.engineReady) {
       const warm = s.engine.server && s.engine.server.ready ? ' · warm' : '';
       engine.textContent = 'Ready · ' + basename(s.engine.modelPath) + warm;
     } else if (!s.engine.cliPath) {
@@ -639,6 +700,7 @@
           ? 'Model not found. Run "npm run setup" in the project folder.'
           : 'Model for ' + lang + ' not installed. Run "npm run setup -- -Model small".';
     }
+    renderEngineCard();
     const helper = $('sys-helper');
     if (!s.helperReady) helper.textContent = s.micError || 'Not running';
     else helper.textContent = s.hookOk ? 'Running · global talk keys active' : 'Running · global talk keys unavailable';
@@ -731,6 +793,19 @@
     if (app.pressed.size === 0 && app.captureCodes.length > 0) void finishKeyCapture();
   }
 
+  async function saveGroqKey() {
+    const input = $('groq-key');
+    const res = await api.setGroqKey(input.value);
+    if (res && res.ok) {
+      input.value = '';
+      $('groq-key-hint').classList.remove('is-bad');
+      flash($('groq-save'), 'Saved');
+    } else {
+      $('groq-key-hint').textContent = (res && res.error) || 'Could not save the key.';
+      $('groq-key-hint').classList.add('is-bad');
+    }
+  }
+
   function bindSettings() {
     $('theme-toggle').addEventListener('click', () => {
       void api.setSettings({ theme: effectiveTheme() === 'dark' ? 'light' : 'dark' });
@@ -746,6 +821,34 @@
     $('lang-select').addEventListener('change', (event) => {
       void api.setSettings({ language: event.target.value });
     });
+    $('studio-lang').addEventListener('change', (event) => {
+      void api.setSettings({ language: event.target.value });
+    });
+
+    document.querySelectorAll('#engine-seg button').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        if (!app.data || app.data.settings.engine === btn.dataset.engine) return;
+        void api.setSettings({ engine: btn.dataset.engine });
+      });
+    });
+    $('groq-model').addEventListener('change', (event) => {
+      void api.setSettings({ groqModel: event.target.value });
+    });
+    $('groq-save').addEventListener('click', () => { void saveGroqKey(); });
+    $('groq-key').addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        void saveGroqKey();
+      }
+    });
+    $('groq-clear').addEventListener('click', async () => {
+      const res = await api.clearGroqKey();
+      if (res && res.ok) {
+        $('groq-key').value = '';
+        flash($('groq-clear'), 'Removed');
+      }
+    });
+    $('open-groq').addEventListener('click', () => { void api.openGroqConsole(); });
 
     const toggles = [
       ['set-handsfree', 'handsFree'],

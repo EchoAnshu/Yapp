@@ -9,6 +9,7 @@ const {
   sanitizeSettings,
   sanitizeDictionary,
   sanitizeSnippets,
+  sanitizeCloudKey,
   sanitizeData
 } = require('../src/config');
 
@@ -24,7 +25,8 @@ test('garbage input falls back to defaults', () => {
     settings: DEFAULT_SETTINGS,
     dictionary: [],
     snippets: [],
-    history: []
+    history: [],
+    cloudKey: ''
   });
   assert.deepEqual(sanitizeData([1, 2, 3]).dictionary, []);
 });
@@ -53,12 +55,36 @@ test('hinglish is a valid language and maps to whisper Hindi', () => {
 });
 
 test('wrong types are ignored', () => {
-  const s = sanitizeSettings({ autoPaste: 'yes', handsFree: 1, language: 'klingon', theme: 'neon', micName: 42 });
+  const s = sanitizeSettings({ autoPaste: 'yes', handsFree: 1, language: 'klingon', theme: 'neon', micName: 42, engine: 'warp', groqModel: 'gpt' });
   assert.equal(s.autoPaste, true);
   assert.equal(s.handsFree, true);
   assert.equal(s.language, 'en');
   assert.equal(s.theme, 'system');
+  assert.equal(s.engine, 'local');
+  assert.equal(s.groqModel, 'whisper-large-v3');
   assert.equal(s.micName, '');
+});
+
+test('engine and Groq model are validated', () => {
+  assert.equal(sanitizeSettings({ engine: 'groq' }).engine, 'groq');
+  assert.equal(sanitizeSettings({ groqModel: 'whisper-large-v3-turbo' }).groqModel, 'whisper-large-v3-turbo');
+  const kept = sanitizeSettings({ language: 'hinglish' }, sanitizeSettings({ engine: 'groq', groqModel: 'whisper-large-v3-turbo' }));
+  assert.equal(kept.engine, 'groq');
+  assert.equal(kept.groqModel, 'whisper-large-v3-turbo');
+  assert.equal(kept.language, 'hinglish');
+});
+
+test('encrypted cloud key survives sanitizing, junk does not', () => {
+  const ok = Buffer.from('fake encrypted blob 123456').toString('base64');
+  assert.equal(sanitizeCloudKey(ok), ok);
+  assert.equal(sanitizeCloudKey('  ' + ok + '  '), ok);
+  assert.equal(sanitizeCloudKey('short'), '');
+  assert.equal(sanitizeCloudKey('has spaces and is long enough to pass length'), '');
+  assert.equal(sanitizeCloudKey({}), '');
+  assert.equal(sanitizeCloudKey('A'.repeat(5000)), '');
+  const data = sanitizeData({ cloudKey: ok, settings: { engine: 'groq' } });
+  assert.equal(data.cloudKey, ok);
+  assert.equal(data.settings.engine, 'groq');
 });
 
 test('mic name is trimmed and capped', () => {

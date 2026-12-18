@@ -77,5 +77,6 @@ if ($hadError) { exit 1 }
 Write-Host ''
 if ($Model -eq 'small.en') {
     Write-Host 'Tip: for Hinglish or other languages, run: npm run setup -- -Model small'
+    Write-Host '     or use Groq cloud in Settings (best Hinglish accuracy, needs a free API key).'
 }
 Write-Host 'Done. Start Yapp with: npm start'
