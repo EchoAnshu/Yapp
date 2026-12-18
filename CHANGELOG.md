@@ -2,6 +2,15 @@
 
 All notable changes to Yapp are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.3.3] - 2026-12-18
+
+### Changed
+
+- Hinglish spelling is closer to how people actually type: middle schwas are dropped (`karna`, `isko`, `kamra`, `sakte`), common words use everyday spellings (`nahi`, `theek`, `hoon`, `mein`, `kyun`, `ye`, `wo`, `wala`, `hum`, `naam`, `baat`, `kuch`, `maine`, `tumhe`, `humein`, `haan`), `ड़`/`ढ़` become `d`/`dh` (`padhna`, `ladka`), and `च्छ` becomes `chh` (`achha`).
+- Common English loanwords in Devanagari output are written in English (`meeting`, `cancel`, `confirm`, `ticket`, `train`, `phone`, `laptop`, `college`, `school`, `English`, `message`, `computer`, ...).
+- The Hinglish cloud prompt now includes naturally spelled Hinglish examples so the model types `theek`, `hoon`, `nahi`, `mein` more often.
+- Version bumped to 0.3.3.
+
 ## [0.3.2] - 2026-12-18
 
 ### Fixed

@@ -237,7 +237,7 @@ function run() {
     if (settings.language === 'hinglish') {
       // An explicit roman-script instruction keeps whisper in Latin letters
       // and stops it falling into its silence-hallucination loop on short clips.
-      const hint = 'Transcribe Hindi and English exactly as spoken. Write everything in Roman letters. Example: haan bhai, kal meeting hai.';
+      const hint = 'Transcribe Hindi and English exactly as spoken. Write everything in Roman letters, the way people type Hinglish. Example: haan bhai, kal meeting hai. Main theek hoon, aaj meeting nahi hai, kal karte hain.';
       return words.length ? hint + ' ' + words.join(', ') + '.' : hint;
     }
     return words.length ? words.join(', ') + '.' : '';
