@@ -643,6 +643,7 @@
     const s = app.data.settings;
     $('set-handsfree').checked = s.handsFree;
     $('set-autopaste').checked = s.autoPaste;
+    $('set-startup').checked = s.startWithWindows;
     $('set-cleanup').checked = s.cleanup;
     $('set-fillers').checked = s.fillers;
     $('set-commands').checked = s.commands;
@@ -862,6 +863,7 @@
     const toggles = [
       ['set-handsfree', 'handsFree'],
       ['set-autopaste', 'autoPaste'],
+      ['set-startup', 'startWithWindows'],
       ['set-cleanup', 'cleanup'],
       ['set-fillers', 'fillers'],
       ['set-commands', 'commands'],

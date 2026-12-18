@@ -694,6 +694,7 @@ select.input { cursor: pointer; }
 .toggle-text { display: flex; flex-direction: column; gap: 1px; font-size: 13.5px; line-height: 1.4; }
 .toggle-text small { color: var(--muted); font-size: 12px; }
 .toggle.is-disabled { opacity: 0.45; cursor: default; }
+.system-toggles { margin-bottom: 10px; max-width: 560px; }
 
 .segmented {
   display: inline-flex;

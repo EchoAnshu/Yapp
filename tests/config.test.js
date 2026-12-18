@@ -17,6 +17,13 @@ test('defaults are sane', () => {
   const s = sanitizeSettings(null);
   assert.deepEqual(s, DEFAULT_SETTINGS);
   assert.deepEqual(s.holdKeys, ['ControlLeft', 'AltLeft']);
+  assert.equal(s.startWithWindows, false);
+});
+
+test('Start with Windows is an opt-in boolean', () => {
+  assert.equal(sanitizeSettings({ startWithWindows: true }).startWithWindows, true);
+  assert.equal(sanitizeSettings({ startWithWindows: 'yes' }).startWithWindows, false);
+  assert.equal(sanitizeSettings({ startWithWindows: true }, { startWithWindows: true }).startWithWindows, true);
 });
 
 test('garbage input falls back to defaults', () => {

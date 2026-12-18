@@ -92,6 +92,7 @@ Recordings under 0.3 seconds or with no speech energy are discarded without call
 | Groq API key | empty | Stored encrypted in `yapp.json` via OS secure storage; never shown again after saving; Remove deletes it |
 | Hands-free tap | On | Off means hold-to-talk only |
 | Paste automatically | On | Off copies to the clipboard instead |
+| Start with Windows | Off | Opens Yapp in the tray when you sign in; also available in the tray menu. Off until you turn it on |
 | Clean up dictation | On | Master switch; off keeps raw whisper output |
 | Remove filler words | On | |
 | Spoken punctuation | On | |
@@ -177,7 +178,7 @@ The helper owns the global keyboard hook and the microphone, so recording starts
 - Groq cloud needs an internet connection, a Groq account/API key and is subject to Groq's rate limits and terms; audio is uploaded only while that engine is selected.
 - Windows only (the helper uses WinMM and Win32 hooks).
 - Microphone names are truncated at 31 characters by WinMM.
-- No auto-start with Windows yet; use a shortcut in your Startup folder.
+- Start with Windows is opt-in: it adds a `Yapp` value to the current user's Windows startup (`HKCU\Software\Microsoft\Windows\CurrentVersion\Run`) and launches hidden in the tray; turn it off in Settings -> System or from the tray menu.
 - Pasting sends `Ctrl+V`, which most apps accept; some terminals expect `Ctrl+Shift+V`.
 
 ## Third-party components

@@ -1,7 +1,8 @@
 # Roadmap
 
-## 0.4.0 - current
+## 0.4.1 - current
 
+- Start with Windows: opt-in Settings -> System toggle and tray checkbox; signs in quietly to the tray (`--autostart`)
 - Windows packaging via electron-builder: per-user NSIS installer and portable exe, bundling `yapp-helper.exe`, whisper-cli/whisper-server and both models; unsigned for now (SmartScreen warns)
 - Hold-to-talk and hands-free dictation with rebindable talk keys
 - Local whisper.cpp transcription, multi-threaded, language selection
@@ -18,7 +19,6 @@
 ## Next
 
 - **Code signing** - sign the app and helper (they are unsigned today, so SmartScreen warns on the installer and portable exe).
-- **Start with Windows** - optional tray setting.
 - **Model manager** - show installed models and offer `base.en` / `small.en` / multilingual `small` / others from the Settings tab instead of `npm run setup`.
 - **Hinglish polish (local)** - improve schwa handling and add common loanword spellings to the transliterator; optionally learn corrections from the dictionary. Groq covers accuracy until a bigger local model is practical on CPU.
 - **Groq key check** - a "Test key" button that sends a tiny built-in clip so people know the key works before dictating.

@@ -25,6 +25,8 @@ const APP_ROOT = app.isPackaged ? process.resourcesPath : path.join(__dirname, '
 const RENDERER_FILE = path.join(__dirname, '..', 'renderer', 'index.html');
 const REPO_URL = 'https://github.com/EchoAnshu/Yapp';
 const SMOKE = process.argv.includes('--smoke');
+const AUTO_START_ARG = '--autostart';
+const START_HIDDEN = process.argv.includes(AUTO_START_ARG);
 const MIN_SECONDS = 0.3;
 const TMP_DIR = path.join(os.tmpdir(), 'yapp');
 const THREADS = Math.max(2, Math.min(8, (os.cpus() || []).length - 1 || 4));
@@ -64,7 +66,7 @@ function cleanOldRecordings(maxAgeMs) {
 }
 
 function run() {
-  if (process.platform === 'win32') app.setAppUserModelId('com.echoanshu.yapp');
+  if (process.platform === 'win32') app.setAppUserModelId('com.yapp.dictation');
 
   const store = new Store(path.join(app.getPath('userData'), 'yapp.json'));
   store.load();
@@ -216,6 +218,36 @@ function run() {
   function applyKeys() {
     if (!helper) return;
     helper.setKeys(state.capturingKeys ? [] : codesToVks(store.data.settings.holdKeys));
+  }
+
+  function applyAutoStart(enabled) {
+    if (process.platform !== 'win32') return;
+    try {
+      app.setLoginItemSettings({
+        openAtLogin: !!enabled,
+        path: process.execPath,
+        args: app.isPackaged ? [AUTO_START_ARG] : [APP_ROOT, AUTO_START_ARG],
+        name: 'Yapp'
+      });
+    } catch (err) {
+      console.warn('Yapp: could not update Start with Windows:', err.message);
+    }
+  }
+
+  function saveSettings(patch) {
+    if (!patch || typeof patch !== 'object') return store.data.settings;
+    const before = store.data.settings;
+    const next = sanitizeSettings(patch, before);
+    store.data.settings = next;
+    commit();
+    if (JSON.stringify(next.holdKeys) !== JSON.stringify(before.holdKeys)) applyKeys();
+    if (next.micName !== before.micName) warmMic();
+    if (next.language !== before.language || next.engine !== before.engine) warmServer();
+    if (next.startWithWindows !== before.startWithWindows) applyAutoStart(next.startWithWindows);
+    refreshTrayMenu();
+    pushData();
+    syncStatus();
+    return next;
   }
 
   function cleanOptions() {
@@ -478,7 +510,7 @@ function run() {
     });
     win.setMenu(null);
     win.once('ready-to-show', () => {
-      if (!SMOKE) win.show();
+      if (!SMOKE && !(START_HIDDEN && tray)) win.show();
     });
     win.on('close', (event) => {
       if (!quitting && tray && !SMOKE) {
@@ -511,16 +543,28 @@ function run() {
     try {
       tray = new Tray(nativeImage.createFromPath(icon));
       tray.setToolTip('Yapp');
-      tray.setContextMenu(Menu.buildFromTemplate([
-        { label: 'Open Yapp', click: () => showWindow() },
-        { type: 'separator' },
-        { label: 'Quit', click: () => { quitting = true; app.quit(); } }
-      ]));
+      refreshTrayMenu();
       tray.on('click', () => showWindow());
     } catch (err) {
       console.warn('Yapp: tray unavailable:', err.message);
       tray = null;
     }
+  }
+
+  function refreshTrayMenu() {
+    if (!tray) return;
+    tray.setContextMenu(Menu.buildFromTemplate([
+      { label: 'Open Yapp', click: () => showWindow() },
+      { type: 'separator' },
+      {
+        label: 'Start with Windows',
+        type: 'checkbox',
+        checked: !!store.data.settings.startWithWindows,
+        click: (item) => { saveSettings({ startWithWindows: !!item.checked }); }
+      },
+      { type: 'separator' },
+      { label: 'Quit', click: () => { quitting = true; app.quit(); } }
+    ]));
   }
 
   function registerApi() {
@@ -539,19 +583,7 @@ function run() {
         quitting = true;
         setTimeout(() => app.quit(), 50);
       },
-      setSettings: (patch) => {
-        if (!patch || typeof patch !== 'object') return store.data.settings;
-        const before = store.data.settings;
-        const next = sanitizeSettings(patch, before);
-        store.data.settings = next;
-        commit();
-        if (JSON.stringify(next.holdKeys) !== JSON.stringify(before.holdKeys)) applyKeys();
-        if (next.micName !== before.micName) warmMic();
-        if (next.language !== before.language || next.engine !== before.engine) warmServer();
-        pushData();
-        syncStatus();
-        return next;
-      },
+      setSettings: (patch) => saveSettings(patch),
       setDictionary: (list) => {
         store.data.dictionary = sanitizeDictionary(list);
         commit();
@@ -673,6 +705,7 @@ function run() {
     }
     engine = resolveEngine({ appRoot: APP_ROOT });
     cleanOldRecordings();
+    applyAutoStart(store.data.settings.startWithWindows);
     createServer();
     createDictation();
     createHelper();

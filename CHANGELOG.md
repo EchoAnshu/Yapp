@@ -2,6 +2,22 @@
 
 All notable changes to Yapp are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.4.1] - 2026-12-18
+
+### Added
+
+- Start with Windows: an opt-in toggle in Settings -> System and a matching checkbox in the tray menu. It adds a `Yapp` entry to the current user's Windows startup so Yapp opens quietly in the tray when you sign in (`--autostart`), with no window and no recording until you use your talk keys.
+- `startWithWindows` setting (off by default) saved in `yapp.json`; the startup entry is re-synced to it at launch so moving or updating the app keeps the right path.
+
+### Fixed
+
+- App user model ID now matches the installer's `appId` (`com.yapp.dictation`).
+- Packaged builds again find `assets\icon.png` and `assets\tray.png` (now bundled under `resources\assets`), so the tray icon and menu exist, closing the window hides to the tray, and Start with Windows can launch hidden in the tray.
+
+### Changed
+
+- Version bumped to 0.4.1.
+
 ## [0.4.0] - 2026-12-18
 
 ### Added
