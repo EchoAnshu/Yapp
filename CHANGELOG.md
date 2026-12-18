@@ -2,6 +2,21 @@
 
 All notable changes to Yapp are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.4.2] - 2026-12-18
+
+### Added
+
+- Code-signing pipeline (bring your own certificate): `npm run dist:signed` (`electron-builder.signed.js`) signs `Yapp.exe`, `yapp-helper.exe`, `whisper-cli.exe`, `whisper-server.exe`, the NSIS installer/uninstaller and the portable exe with SHA-256 and an RFC 3161 timestamp, using a PFX (`CSC_LINK`/`CSC_KEY_PASSWORD`) or a certificate in the Windows certificate store (`YAPP_SIGN_CERT_SUBJECT`/`YAPP_SIGN_CERT_SHA1`).
+- Azure Trusted Signing support: `npm run dist:azure` (`electron-builder.azure.js`) driven by the `AZURE_*` environment variables.
+- `npm run verify:sign` (`scripts/verify-signing.ps1`) checks the packaged executables and `dist\Yapp-*.exe` artifacts for signatures and prints status and signer; `docs/SIGNING.md` covers setup, verification, a self-signed test recipe and troubleshooting.
+- `.gitignore` excludes `*.pfx`, `*.p12` and `*.pvk`.
+
+### Changed
+
+- `yapp-helper.exe` is copied from a filtered `bin` directory entry in `extraResources` so electron-builder's signing transformer reaches it; the packaged layout is unchanged.
+- Signed builds force signing (`forceCodeSigning`), so missing credentials fail the build instead of silently producing unsigned files. Default `npm run dist` still builds unsigned and the current `dist` artifacts are unsigned (no real certificate is configured).
+- Version bumped to 0.4.2.
+
 ## [0.4.1] - 2026-12-18
 
 ### Added

@@ -1,7 +1,7 @@
 {
   "name": "yapp",
   "productName": "Yapp",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "description": "Hold a key, speak, release. Private local voice dictation for Windows.",
   "main": "src/main.js",
   "author": "anshu",
@@ -14,7 +14,10 @@
     "icons": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/make-icons.ps1",
     "test": "node --test",
     "smoke": "electron . --smoke",
-    "dist": "electron-builder --win"
+    "dist": "electron-builder --win",
+    "dist:signed": "electron-builder --win --config electron-builder.signed.js",
+    "dist:azure": "electron-builder --win --config electron-builder.azure.js",
+    "verify:sign": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/verify-signing.ps1"
   },
   "devDependencies": {
     "electron": "45.8.1",
@@ -35,8 +38,9 @@
     ],
     "extraResources": [
       {
-        "from": "bin/yapp-helper.exe",
-        "to": "bin/yapp-helper.exe"
+        "from": "bin",
+        "to": "bin",
+        "filter": ["yapp-helper.exe"]
       },
       {
         "from": "bin/whisper",

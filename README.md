@@ -133,7 +133,7 @@ npm run dist           # electron-builder: NSIS installer + portable exe in dist
 
 ### Packaging
 
-`npm run dist` produces `dist\Yapp-Setup-<version>.exe` (per-user NSIS installer, install folder selectable, Start menu and desktop shortcuts) and `dist\Yapp-<version>-portable.exe` (single-file portable). Both bundle `yapp-helper.exe`, `whisper-cli.exe`/`whisper-server.exe` with their DLLs, and the `ggml-small.en.bin` and `ggml-small.bin` models, so the installed app needs no `npm run setup` and no internet for on-device dictation (about 2 GB installed). Before building, `bin\` must be populated (it is gitignored): `npm run build:helper`, whisper binaries in `bin\whisper`, and the two models in `bin\models`. Builds are unsigned, so SmartScreen warns on first run until code signing is set up.
+`npm run dist` produces `dist\Yapp-Setup-<version>.exe` (per-user NSIS installer, install folder selectable, Start menu and desktop shortcuts) and `dist\Yapp-<version>-portable.exe` (single-file portable). Both bundle `yapp-helper.exe`, `whisper-cli.exe`/`whisper-server.exe` with their DLLs, and the `ggml-small.en.bin` and `ggml-small.bin` models, so the installed app needs no `npm run setup` and no internet for on-device dictation (about 2 GB installed). Before building, `bin\` must be populated (it is gitignored): `npm run build:helper`, whisper binaries in `bin\whisper`, and the two models in `bin\models`. The default build is unsigned, so SmartScreen warns on first run. Signing is wired up but needs your own certificate: `npm run dist:signed` signs with a PFX (`CSC_LINK`/`CSC_KEY_PASSWORD`) or an installed certificate-store EV/HSM certificate, `npm run dist:azure` signs with Azure Trusted Signing, and `npm run verify:sign` checks the output; see `docs/SIGNING.md`.
 
 The whisper and Groq integration tests are skipped unless pointed at real files/keys:
 
@@ -172,7 +172,7 @@ The helper owns the global keyboard hook and the microphone, so recording starts
 
 ## Limitations
 
-- The installer and portable builds are unsigned, so Windows SmartScreen shows a warning ("More info" -> "Run anyway") and the installers are large (about 1 GB each) because both speech models are bundled.
+- The default installer and portable builds are unsigned, so Windows SmartScreen shows a warning ("More info" -> "Run anyway"); a trusted signature requires your own code-signing certificate or Azure Trusted Signing account (`docs/SIGNING.md`). The installers are large (about 1 GB each) because both speech models are bundled.
 - Local CPU-only inference: once the engine is warm, a typical sentence takes a couple of seconds depending on the machine. The model loads once at startup; the first dictation after launch can be slower. `ggml-base.en.bin` is lighter; larger models can be used by pointing `YAPP_WHISPER_MODEL` at them.
 - Local Hindi/Hinglish accuracy is limited by the `small` model (tested with Windows Hindi TTS: it mishears words and often drops into Devanagari). Use Groq cloud for accurate Hinglish, or a larger local model.
 - Groq cloud needs an internet connection, a Groq account/API key and is subject to Groq's rate limits and terms; audio is uploaded only while that engine is selected.
