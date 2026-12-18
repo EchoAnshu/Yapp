@@ -380,6 +380,8 @@ namespace Yapp
         static long dataBytes;
         static long lastLevelTick;
         static int peakWindow;
+        static int startedAt;
+        static volatile bool watchdogFired;
 
         public static void EmitDevices()
         {
@@ -550,6 +552,8 @@ namespace Yapp
                 peakWindow = 0;
                 stopRequested = false;
                 resetDone = false;
+                watchdogFired = false;
+                startedAt = Environment.TickCount;
 
                 uint startRc = waveInStart(devHandle);
                 if (startRc != 0) throw new Exception("Could not start recording (" + ErrorName(startRc) + ")");
@@ -615,6 +619,12 @@ namespace Yapp
                             if (rearm == 0) drained[i] = false;
                             else Emitter.Emit("ERROR rearm " + ErrorName(rearm));
                         }
+                    }
+                    if (!watchdogFired && dataBytes == 0 && unchecked(Environment.TickCount - startedAt) > 4000)
+                    {
+                        watchdogFired = true;
+                        Emitter.Emit("RECERROR No audio from the microphone. Check that it is muted or in use.");
+                        ThreadPool.QueueUserWorkItem(delegate { try { Stop(); } catch { } });
                     }
                     if (stopRequested && resetDone) break;
                 }

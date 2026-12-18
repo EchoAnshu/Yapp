@@ -137,3 +137,18 @@ test('unknown lines are logged, not thrown', () => {
   client.onData('WARMED -1\nWHAT IS THIS\n');
   assert.deepEqual(logs, ['WARMED -1', 'WHAT IS THIS']);
 });
+
+test('restart kills the old helper and schedules a fresh start', async () => {
+  const client = new HelperClient('');
+  let killed = 0;
+  client.proc = { kill: () => { killed += 1; }, stdin: { destroyed: false, write: () => true } };
+  client.onData('READY 1\n');
+  client.restart(5);
+  assert.equal(killed, 1);
+  assert.equal(client.proc, null);
+  assert.equal(client.ready, false);
+  assert.equal(client.hookOk, false);
+  assert.equal(client.alive, false);
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  assert.equal(client.restartTimer, null);
+});

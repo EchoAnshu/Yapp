@@ -35,24 +35,31 @@ if (!SMOKE && !app.requestSingleInstanceLock()) {
   run();
 }
 
-function cleanOldRecordings() {
+function removeFile(file) {
+  const attempt = (left) => {
+    try {
+      fs.unlinkSync(file);
+    } catch {
+      if (left > 0) {
+        const timer = setTimeout(() => attempt(left - 1), 200);
+        if (timer.unref) timer.unref();
+      }
+    }
+  };
+  attempt(5);
+}
+
+function cleanOldRecordings(maxAgeMs) {
+  const age = maxAgeMs == null ? 24 * 60 * 60 * 1000 : maxAgeMs;
   try {
-    const cutoff = Date.now() - 24 * 60 * 60 * 1000;
+    const cutoff = Date.now() - age;
     for (const name of fs.readdirSync(TMP_DIR)) {
       if (!/^rec-.*\.wav$/.test(name)) continue;
       const file = path.join(TMP_DIR, name);
-      if (fs.statSync(file).mtimeMs < cutoff) fs.unlinkSync(file);
+      if (fs.statSync(file).mtimeMs < cutoff) removeFile(file);
     }
   } catch {
     // nothing to clean
-  }
-}
-
-function removeFile(file) {
-  try {
-    fs.unlinkSync(file);
-  } catch {
-    // already gone or still held by the helper
   }
 }
 
@@ -101,6 +108,23 @@ function run() {
     return store.data.settings.engine === 'groq';
   }
 
+  function engineReady() {
+    if (cloudMode()) return !!store.data.cloudKey;
+    return !!(engine.cliPath && modelForLanguage());
+  }
+
+  function engineNotReadyMessage() {
+    const settings = store.data.settings;
+    if (settings.engine === 'groq') {
+      return store.data.cloudKey
+        ? 'Saved Groq key could not be read. Re-enter it in Settings.'
+        : 'Add your Groq API key in Settings.';
+    }
+    return settings.language === 'en' || settings.language === 'auto'
+      ? 'Speech model not found. Run "npm run setup".'
+      : 'Model for this language is not installed. Run "npm run setup -- -Model small".';
+  }
+
   async function cloudKey() {
     const saved = store.data.cloudKey;
     if (!saved) throw new Error('Add your Groq API key in Settings.');
@@ -123,7 +147,7 @@ function run() {
       queued: state.pipeline,
       helperReady: state.helperReady,
       hookOk: state.hookOk,
-      engineReady: cloud.mode === 'groq' ? cloud.hasKey : !!(engine.cliPath && modelPath),
+      engineReady: engineReady(),
       cloud,
       engine: {
         cliPath: engine.cliPath,
@@ -233,7 +257,12 @@ function run() {
       wavBuffer = null;
     }
     const wav = analyzeWav(wavBuffer);
-    if (wav.secs < MIN_SECONDS || isSilent(wav)) {
+    if (wav.secs < MIN_SECONDS) {
+      removeFile(wavPath);
+      return;
+    }
+    if (isSilent(wav)) {
+      setError('No speech detected. Check that your microphone is not muted.');
       removeFile(wavPath);
       return;
     }
@@ -255,13 +284,7 @@ function run() {
         });
       } else {
         const modelPath = modelForLanguage();
-        if (!modelPath) {
-          throw new Error(
-            settings.language === 'en' || settings.language === 'auto'
-              ? 'Speech model not found. Run "npm run setup".'
-              : 'Model for this language is not installed. Run "npm run setup -- -Model small".'
-          );
-        }
+        if (!modelPath) throw new Error(engineNotReadyMessage());
         if (server && server.available()) {
           try {
             raw = await server.transcribe({ modelPath, language: settings.language, prompt, wav: wavBuffer });
@@ -287,7 +310,10 @@ function run() {
           })).raw;
         }
       }
-      if (!raw) return;
+      if (!raw) {
+        setError('No speech detected. Check that your microphone is not muted.');
+        return;
+      }
       if (settings.language === 'hinglish') raw = toLatin(raw);
 
       const cleaned = cleanText(raw, cleanOptions());
@@ -325,11 +351,22 @@ function run() {
     }
   }
 
+  function restartHelper() {
+    if (!helper) return;
+    state.helperReady = false;
+    state.hookOk = false;
+    state.micError = '';
+    syncStatus();
+    helper.restart(600);
+  }
+
   function createDictation() {
     dictation = new Dictation({
       startCapture: () => {
         if (!helper || !helper.alive) throw new Error('Voice helper is not running.');
+        if (!engineReady()) throw new Error(engineNotReadyMessage());
         fs.mkdirSync(TMP_DIR, { recursive: true });
+        cleanOldRecordings(10 * 60 * 1000);
         const wavPath = path.join(TMP_DIR, 'rec-' + Date.now() + '-' + crypto.randomBytes(4).toString('hex') + '.wav');
         if (!helper.recStart(wavPath, micIndexFor(store.data.settings.micName))) {
           throw new Error('Voice helper is not running.');
@@ -343,13 +380,17 @@ function run() {
     dictation.on('state', (phase, locked) => {
       state.phase = phase;
       state.locked = !!locked;
+      if (phase === 'starting' && state.lastError) state.lastError = '';
       if (helper) helper.cancelArm(phase === 'starting' || phase === 'recording' || phase === 'locked');
       syncStatus();
     });
     dictation.on('capture', (session) => {
       void handleCapture(session);
     });
-    dictation.on('error', (message) => setError(message));
+    dictation.on('error', (message) => {
+      setError(message);
+      if (/did not (start|stop) in time/i.test(message)) restartHelper();
+    });
   }
 
   function createServer() {

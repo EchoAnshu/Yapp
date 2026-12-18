@@ -2,6 +2,20 @@
 
 All notable changes to Yapp are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.3.1] - 2026-12-18
+
+### Fixed
+
+- A talk key pressed before the speech engine is ready (for example Groq cloud selected without a saved key) now shows the reason immediately instead of starting a recording that could only fail afterwards.
+- Recordings with no speech now show "No speech detected. Check that your microphone is not muted." in the status bar instead of doing nothing silently; the message clears when the next recording starts.
+- The helper is restarted automatically when a recording fails to start or stop in time, so a stalled microphone can no longer leave dictation stuck, and stale temp recordings are removed on the next start.
+- Temp recordings that are still held by the helper when clean-up runs are now retried briefly.
+
+### Changed
+
+- The native helper reports an error and ends the recording if the microphone delivers no audio for 4 seconds.
+- Version bumped to 0.3.1.
+
 ## [0.3.0] - 2026-12-18
 
 ### Added

@@ -97,6 +97,30 @@ class HelperClient extends EventEmitter {
     if (timer.unref) timer.unref();
   }
 
+  restart(delayMs) {
+    const old = this.proc;
+    this.proc = null;
+    this.ready = false;
+    this.hookOk = false;
+    this.buffer = '';
+    this.micBuffer = null;
+    this.stopping = false;
+    this.backoff = RESTART_MIN_MS;
+    if (this.restartTimer) {
+      clearTimeout(this.restartTimer);
+      this.restartTimer = null;
+    }
+    if (old) {
+      try { old.kill(); } catch { /* already gone */ }
+    }
+    const delay = typeof delayMs === 'number' && delayMs >= 0 ? delayMs : 0;
+    this.restartTimer = setTimeout(() => {
+      this.restartTimer = null;
+      this.start();
+    }, delay);
+    if (this.restartTimer.unref) this.restartTimer.unref();
+  }
+
   send(line) {
     const proc = this.proc;
     if (!proc || !proc.stdin || proc.stdin.destroyed) return false;
