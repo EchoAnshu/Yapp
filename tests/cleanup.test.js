@@ -5,8 +5,8 @@ const assert = require('node:assert/strict');
 const { cleanText } = require('../src/cleanup');
 
 test('empty input stays empty', () => {
-  assert.deepEqual(cleanText('   \n '), { text: '', enter: false });
-  assert.deepEqual(cleanText(null), { text: '', enter: false });
+  assert.deepEqual(cleanText('   \n '), { text: '', enter: false, edits: [] });
+  assert.deepEqual(cleanText(null), { text: '', enter: false, edits: [] });
 });
 
 test('basic spacing and sentence case', () => {
@@ -32,8 +32,12 @@ test('spoken punctuation commands', () => {
 });
 
 test('press enter is extracted, not typed', () => {
-  assert.deepEqual(cleanText('open the door press enter'), { text: 'Open the door', enter: true });
-  assert.deepEqual(cleanText('hello press enter world'), { text: 'Hello\nWorld', enter: false });
+  const a = cleanText('open the door press enter');
+  assert.equal(a.text, 'Open the door');
+  assert.equal(a.enter, true);
+  const b = cleanText('hello press enter world');
+  assert.equal(b.text, 'Hello\nWorld');
+  assert.equal(b.enter, false);
 });
 
 test('fixes single-word false starts', () => {
@@ -75,7 +79,7 @@ test('snippets insert their text, longest trigger wins', () => {
 });
 
 test('raw mode keeps text but collapses whitespace', () => {
-  assert.deepEqual(cleanText('um hello   world', { mode: 'raw', fillers: true }), { text: 'um hello world', enter: false });
+  assert.deepEqual(cleanText('um hello   world', { mode: 'raw', fillers: true }), { text: 'um hello world', enter: false, edits: [] });
 });
 
 test('capitalize can be turned off', () => {
@@ -85,4 +89,15 @@ test('capitalize can be turned off', () => {
 test('whitespace around punctuation is tidied', () => {
   assert.equal(cleanText('hello , world !').text, 'Hello, world!');
   assert.equal(cleanText('a   b\tc').text, 'A b c');
+});
+
+test('smart list formats spoken numbered items', () => {
+  assert.equal(cleanText('one buy milk two finish assignment three go to gym').text, '1. Buy milk\n2. Finish assignment\n3. Go to gym');
+  assert.equal(cleanText('pehla kaam assignment complete karna dusra gym jana teesra project push karna').text, '1. Kaam assignment complete karna\n2. Gym jana\n3. Project push karna');
+  assert.equal(cleanText('buy 2 eggs and 3 milk').text, 'Buy 2 eggs and 3 milk');
+});
+
+test('voice edit commands can delete last word', () => {
+  const r = cleanText('hello world delete last word');
+  assert.equal(r.text, 'Hello');
 });
