@@ -1,6 +1,6 @@
 'use strict';
 
-const { app, BrowserWindow, Tray, Menu, nativeImage, ipcMain, shell, safeStorage } = require('electron');
+const { app, BrowserWindow, Tray, Menu, nativeImage, ipcMain, shell, safeStorage, screen } = require('electron');
 const crypto = require('crypto');
 const fs = require('fs');
 const os = require('os');
@@ -20,9 +20,19 @@ const { Dictation } = require('./dictation');
 const { resolveEngine, resolveHelper, pickModel } = require('./paths');
 const { codesToVks, keyName, validateHoldKeys } = require('./keys');
 const { registerIpc } = require('./ipc');
+const { phaseOverlay, processingOverlay, canceledOverlay, errorOverlay, doneOverlay } = require('./quick');
 
 const APP_ROOT = app.isPackaged ? process.resourcesPath : path.join(__dirname, '..');
 const RENDERER_FILE = path.join(__dirname, '..', 'renderer', 'index.html');
+const OVERLAY_FILE = path.join(__dirname, '..', 'renderer', 'overlay.html');
+const OVERLAY_PRELOAD = path.join(__dirname, 'overlay-preload.js');
+const OVERLAY_WIDTH = 432;
+const OVERLAY_HEIGHT = 124;
+const OVERLAY_EDGE = 28;
+const OVERLAY_DONE_MS = 1700;
+const OVERLAY_ERROR_MS = 3400;
+const OVERLAY_CANCELED_MS = 700;
+const PASTE_FOCUS_MS = 180;
 const REPO_URL = 'https://github.com/EchoAnshu/Yapp';
 const SMOKE = process.argv.includes('--smoke');
 const AUTO_START_ARG = '--autostart';
@@ -77,6 +87,11 @@ function run() {
   let dictation = null;
   let win = null;
   let tray = null;
+  let overlayWin = null;
+  let overlayLoaded = false;
+  let overlayState = null;
+  let overlayHideTimer = null;
+  let quick = null;
   let quitting = false;
 
   const state = {
@@ -100,6 +115,175 @@ function run() {
 
   function broadcast(channel, payload) {
     if (win && !win.isDestroyed()) win.webContents.send(channel, payload);
+  }
+
+  function sendOverlay(channel, payload) {
+    if (!overlayWin || overlayWin.isDestroyed() || !overlayLoaded) return;
+    overlayWin.webContents.send(channel, payload);
+  }
+
+  function overlayDisplay() {
+    if (win && !win.isDestroyed()) {
+      const bounds = win.getBounds();
+      if (bounds.width > 0 && bounds.height > 0) return screen.getDisplayMatching(bounds);
+    }
+    return screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+  }
+
+  function positionOverlay() {
+    if (!overlayWin || overlayWin.isDestroyed()) return;
+    const area = overlayDisplay().workArea;
+    overlayWin.setBounds({
+      x: Math.round(area.x + (area.width - OVERLAY_WIDTH) / 2),
+      y: Math.round(area.y + area.height - OVERLAY_HEIGHT - OVERLAY_EDGE),
+      width: OVERLAY_WIDTH,
+      height: OVERLAY_HEIGHT
+    });
+  }
+
+  function createOverlay() {
+    const w = new BrowserWindow({
+      width: OVERLAY_WIDTH,
+      height: OVERLAY_HEIGHT,
+      show: false,
+      frame: false,
+      transparent: true,
+      backgroundColor: '#00000000',
+      resizable: false,
+      movable: false,
+      minimizable: false,
+      maximizable: false,
+      fullscreenable: false,
+      skipTaskbar: true,
+      alwaysOnTop: true,
+      focusable: false,
+      hasShadow: false,
+      roundedCorners: false,
+      title: 'Yapp',
+      webPreferences: {
+        preload: OVERLAY_PRELOAD,
+        contextIsolation: true,
+        sandbox: true,
+        nodeIntegration: false,
+        webSecurity: true,
+        spellcheck: false,
+        backgroundThrottling: false
+      }
+    });
+    overlayWin = w;
+    overlayLoaded = false;
+    w.setMenu(null);
+    w.setAlwaysOnTop(true);
+    w.webContents.on('did-finish-load', () => {
+      if (overlayWin !== w) return;
+      overlayLoaded = true;
+      if (!overlayState) return;
+      w.webContents.send('overlay:state', overlayState);
+      if (!w.isVisible()) w.showInactive();
+    });
+    w.webContents.on('will-navigate', (event) => event.preventDefault());
+    w.webContents.on('will-attach-webview', (event) => event.preventDefault());
+    w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    w.on('closed', () => {
+      if (overlayWin !== w) return;
+      overlayWin = null;
+      overlayLoaded = false;
+      overlayState = null;
+    });
+    w.loadFile(OVERLAY_FILE).catch((err) => {
+      console.warn('Yapp: overlay:', err.message);
+    });
+  }
+
+  function paintOverlay(info) {
+    overlayState = info;
+    if (!overlayWin || overlayWin.isDestroyed()) createOverlay();
+    positionOverlay();
+    if (!overlayLoaded) return;
+    overlayWin.webContents.send('overlay:state', info);
+    if (!overlayWin.isVisible()) overlayWin.showInactive();
+  }
+
+  function hideOverlayWindow() {
+    overlayState = null;
+    if (overlayWin && !overlayWin.isDestroyed() && overlayWin.isVisible()) overlayWin.hide();
+  }
+
+  function paintQuick(q, info) {
+    if (!q || quick !== q || !q.active || !info) return;
+    paintOverlay(info);
+  }
+
+  function startQuick() {
+    if (overlayHideTimer) {
+      clearTimeout(overlayHideTimer);
+      overlayHideTimer = null;
+    }
+    if (quick) quick.active = false;
+    quick = { active: true, canceling: false, hiddenMain: false, listeningAt: 0 };
+    return quick;
+  }
+
+  function finishQuick(q, info, hideAfterMs) {
+    if (!q || quick !== q || !q.active) return;
+    q.active = false;
+    quick = null;
+    paintOverlay(info);
+    if (overlayHideTimer) clearTimeout(overlayHideTimer);
+    overlayHideTimer = setTimeout(() => {
+      overlayHideTimer = null;
+      hideOverlayWindow();
+    }, hideAfterMs);
+  }
+
+  function failQuick(q, message) {
+    if (!q || quick !== q || !q.active) return;
+    finishQuick(q, errorOverlay(message), OVERLAY_ERROR_MS);
+  }
+
+  function hideMainForQuick(q) {
+    if (q.hiddenMain) return;
+    q.hiddenMain = true;
+    if (SMOKE || !win || win.isDestroyed() || !win.isVisible()) return;
+    if (tray) win.hide();
+    else win.minimize();
+  }
+
+  async function stepAsideForPaste(q) {
+    if (!q || SMOKE) return;
+    if (!win || win.isDestroyed() || !win.isVisible() || !win.isFocused()) return;
+    if (tray) win.hide();
+    else win.minimize();
+    await new Promise((resolve) => setTimeout(resolve, PASTE_FOCUS_MS));
+  }
+
+  function updateQuickPhase(phase) {
+    const q = quick;
+    if (!q || !q.active) return;
+    if (phase === 'recording' || phase === 'locked') {
+      if (!q.listeningAt) q.listeningAt = Date.now();
+      hideMainForQuick(q);
+    }
+    const info = phaseOverlay(phase, {
+      canceling: q.canceling,
+      elapsedMs: q.listeningAt ? Date.now() - q.listeningAt : 0
+    });
+    if (info) paintQuick(q, info);
+  }
+
+  function quickTalkStop() {
+    if (!dictation || !quick || !quick.active) return;
+    if (dictation.phase === 'starting' || dictation.phase === 'recording' || dictation.phase === 'locked') {
+      dictation.requestStop();
+    }
+  }
+
+  function quickTalkCancel() {
+    if (!dictation || !quick || !quick.active) return;
+    if (dictation.phase === 'idle' || dictation.phase === 'stopping') return;
+    quick.canceling = true;
+    paintQuick(quick, phaseOverlay('stopping', { canceling: true }));
+    dictation.onCancelKey();
   }
 
   function modelForLanguage() {
@@ -275,10 +459,11 @@ function run() {
     return words.length ? words.join(', ') + '.' : '';
   }
 
-  async function handleCapture(session) {
+  async function handleCapture(session, q) {
     const wavPath = session.wavPath;
     if (session.canceled) {
       removeFile(wavPath);
+      if (q) finishQuick(q, canceledOverlay(), OVERLAY_CANCELED_MS);
       return;
     }
 
@@ -291,17 +476,21 @@ function run() {
     const wav = analyzeWav(wavBuffer);
     if (wav.secs < MIN_SECONDS) {
       removeFile(wavPath);
+      if (q) failQuick(q, 'Too short. Hold on a moment before stopping.');
       return;
     }
     if (isSilent(wav)) {
-      setError('No speech detected. Check that your microphone is not muted.');
+      const message = 'No speech detected. Check that your microphone is not muted.';
+      setError(message);
       removeFile(wavPath);
+      if (q) failQuick(q, message);
       return;
     }
     const secs = wav.secs;
 
     state.pipeline += 1;
     syncStatus();
+    if (q) paintQuick(q, processingOverlay(cloudMode()));
     try {
       const settings = store.data.settings;
       const prompt = buildPrompt();
@@ -343,18 +532,26 @@ function run() {
         }
       }
       if (!raw) {
-        setError('No speech detected. Check that your microphone is not muted.');
+        const message = 'No speech detected. Check that your microphone is not muted.';
+        setError(message);
+        if (q) failQuick(q, message);
         return;
       }
       if (shouldRomanize(settings.language, raw)) raw = toLatin(raw);
 
       const cleaned = cleanText(raw, cleanOptions());
       const text = cleaned.text;
-      if (!text && !cleaned.enter) return;
+      if (!text && !cleaned.enter) {
+        if (q) failQuick(q, 'Nothing to paste. Only filler words were heard.');
+        return;
+      }
 
+      const shouldPaste = !!text && settings.autoPaste;
+      if (q && (shouldPaste || cleaned.enter)) await stepAsideForPaste(q);
+      let sent = false;
       if (text) {
-        if (settings.autoPaste) helper.paste(text);
-        else helper.copy(text);
+        if (shouldPaste) sent = helper.paste(text);
+        else sent = helper.copy(text);
       }
       if (cleaned.enter) helper.enter();
 
@@ -374,8 +571,14 @@ function run() {
       broadcast('dictation:result', state.last);
       pushData();
       if (state.lastError) setError('');
+      if (q) {
+        const outcome = !text ? 'enter' : shouldPaste ? (sent ? 'pasted' : 'failed') : 'copied';
+        finishQuick(q, doneOverlay(outcome), OVERLAY_DONE_MS);
+      }
     } catch (err) {
-      setError(err && err.message ? err.message : String(err));
+      const message = err && err.message ? err.message : String(err);
+      setError(message);
+      if (q) failQuick(q, message);
     } finally {
       removeFile(wavPath);
       state.pipeline -= 1;
@@ -415,13 +618,15 @@ function run() {
       if (phase === 'starting' && state.lastError) state.lastError = '';
       if (helper) helper.cancelArm(phase === 'starting' || phase === 'recording' || phase === 'locked');
       syncStatus();
+      updateQuickPhase(phase);
     });
     dictation.on('capture', (session) => {
-      void handleCapture(session);
+      void handleCapture(session, quick);
     });
     dictation.on('error', (message) => {
       setError(message);
       if (/did not (start|stop) in time/i.test(message)) restartHelper();
+      if (quick && quick.active) failQuick(quick, message);
     });
   }
 
@@ -465,7 +670,9 @@ function run() {
     });
     helper.on('level', (value) => {
       if (dictation && (dictation.phase === 'recording' || dictation.phase === 'locked')) {
-        broadcast('dictation:level', Math.max(0, Math.min(1, value / 1000)));
+        const level = Math.max(0, Math.min(1, value / 1000));
+        broadcast('dictation:level', level);
+        if (quick && quick.active) sendOverlay('overlay:level', level);
       }
     });
     helper.on('mics', (list) => {
@@ -640,11 +847,22 @@ function run() {
         return true;
       },
       cancelDictation: () => {
-        if (dictation) dictation.onCancelKey();
+        if (quick && quick.active) quickTalkCancel();
+        else if (dictation) dictation.onCancelKey();
         return true;
       },
       toggleDictation: () => {
-        if (dictation) dictation.uiToggle();
+        if (!dictation) return true;
+        if (dictation.phase === 'idle') startQuick();
+        dictation.uiToggle();
+        return true;
+      },
+      overlayStop: () => {
+        quickTalkStop();
+        return true;
+      },
+      overlayCancel: () => {
+        quickTalkCancel();
         return true;
       },
       previewCleanup: (text) => cleanText(String(text == null ? '' : text).slice(0, 5000), cleanOptions()),
@@ -691,7 +909,7 @@ function run() {
         return true;
       }
     };
-    registerIpc(ipcMain, api, RENDERER_FILE);
+    registerIpc(ipcMain, api, RENDERER_FILE, OVERLAY_FILE);
   }
 
   app.on('second-instance', () => showWindow());
@@ -721,6 +939,10 @@ function run() {
 
   app.on('before-quit', () => {
     quitting = true;
+    if (overlayHideTimer) {
+      clearTimeout(overlayHideTimer);
+      overlayHideTimer = null;
+    }
   });
 
   app.on('will-quit', () => {

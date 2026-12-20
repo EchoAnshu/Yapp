@@ -15,7 +15,7 @@ function isTrustedSender(event, trustedFile) {
   }
 }
 
-function registerIpc(ipcMain, api, trustedFile) {
+function registerIpc(ipcMain, api, trustedFile, overlayFile) {
   const handlers = {
     'app:get-state': () => api.getState(),
     'settings:set': (patch) => api.setSettings(patch),
@@ -51,6 +51,15 @@ function registerIpc(ipcMain, api, trustedFile) {
   ipcMain.on('app:ready', (event) => {
     if (isTrustedSender(event, trustedFile)) api.ready();
   });
+
+  if (overlayFile) {
+    ipcMain.on('overlay:stop', (event) => {
+      if (isTrustedSender(event, overlayFile)) api.overlayStop();
+    });
+    ipcMain.on('overlay:cancel', (event) => {
+      if (isTrustedSender(event, overlayFile)) api.overlayCancel();
+    });
+  }
 }
 
 module.exports = { registerIpc, isTrustedSender };

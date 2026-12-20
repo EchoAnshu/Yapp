@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Yapp</title>
+    <link rel="stylesheet" href="overlay.css">
+  </head>
+  <body>
+    <main id="card" class="card" data-kind="starting" role="status" aria-live="polite" aria-atomic="true">
+      <div class="orb" aria-hidden="true">
+        <span class="spinner"></span>
+        <span class="bars"><i></i><i></i><i></i><i></i></span>
+        <svg class="icon icon-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.2 4.2L19 7"></path></svg>
+        <svg class="icon icon-alert" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 8v5"></path><circle cx="12" cy="16.6" r="1" fill="currentColor" stroke="none"></circle></svg>
+        <svg class="icon icon-x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M7 7l10 10M17 7L7 17"></path></svg>
+      </div>
+      <div class="copy">
+        <div class="title-row">
+          <span id="title" class="title">Opening microphone…</span>
+          <span id="timer" class="timer" hidden>0:00</span>
+        </div>
+        <span id="detail" class="detail">Getting ready to listen.</span>
+      </div>
+      <div class="actions">
+        <button id="stop" class="btn-stop" type="button" hidden>Stop</button>
+        <button id="cancel" class="btn-cancel" type="button" aria-label="Cancel recording" title="Cancel (Esc)" hidden>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17"></path></svg>
+        </button>
+      </div>
+    </main>
+    <script src="overlay.js"></script>
+  </body>
+</html>

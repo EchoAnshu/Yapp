@@ -249,8 +249,8 @@
 
     let label = 'Tap to talk';
     let note = cloud
-      ? 'Hold your talk keys anywhere, or click the pad. Recordings are sent to Groq for transcription.'
-      : 'Hold your talk keys anywhere, or click the pad. Everything stays on this computer.';
+      ? 'Hold your talk keys anywhere, or click the pad for a floating quick dictation. Recordings are sent to Groq for transcription.'
+      : 'Hold your talk keys anywhere, or click the pad for a floating quick dictation. Everything stays on this computer.';
     if (!s.helperReady) {
       label = 'Offline';
       note = 'The voice helper is not running. Restart Yapp, or run "npm run build:helper" if this is a fresh checkout.';
@@ -293,8 +293,8 @@
         : 'Global talk keys are unavailable on this system, so use the talk pad instead. Everything still runs on this computer.';
     } else {
       hint.textContent = cloud
-        ? 'Hold your talk keys, speak normally, then let go. Your voice is transcribed by Groq and pasted where the cursor is.'
-        : 'Hold your talk keys, speak normally, then let go. Your voice is transcribed on this computer and pasted where the cursor is.';
+        ? 'Hold your talk keys, speak normally, then let go. Or click the pad for a floating popup that steps aside and pastes into your active app. Voice is transcribed by Groq.'
+        : 'Hold your talk keys, speak normally, then let go. Or click the pad for a floating popup that steps aside and pastes into your active app. Everything runs on this computer.';
     }
     renderChord();
     $('studio-lang-hint').textContent = languageHint(app.data ? app.data.settings.language : '');
