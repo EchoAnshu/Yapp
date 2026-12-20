@@ -648,15 +648,18 @@
     $('set-fillers').checked = s.fillers;
     $('set-commands').checked = s.commands;
     $('set-capitalize').checked = s.capitalize;
-    for (const id of ['toggle-fillers', 'toggle-commands', 'toggle-capitalize']) {
+    $('set-smartlist').checked = s.smartList !== false;
+    for (const id of ['toggle-fillers', 'toggle-commands', 'toggle-capitalize', 'toggle-smartlist']) {
       $(id).classList.toggle('is-disabled', !s.cleanup);
     }
-    for (const id of ['set-fillers', 'set-commands', 'set-capitalize']) {
+    for (const id of ['set-fillers', 'set-commands', 'set-capitalize', 'set-smartlist']) {
       $(id).disabled = !s.cleanup;
     }
     renderMicOptions();
     $('lang-select').value = s.language;
     $('studio-lang').value = s.language;
+    $('hinglish-output').value = s.hinglishOutput || 'english';
+    $('hinglish-output-field').hidden = s.language !== 'hinglish';
     $('lang-hint').textContent = languageHint(s.language);
     renderChord();
   }
@@ -834,6 +837,9 @@
     $('studio-lang').addEventListener('change', (event) => {
       void api.setSettings({ language: event.target.value });
     });
+    $('hinglish-output').addEventListener('change', (event) => {
+      void api.setSettings({ hinglishOutput: event.target.value });
+    });
 
     document.querySelectorAll('#engine-seg button').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -867,7 +873,8 @@
       ['set-cleanup', 'cleanup'],
       ['set-fillers', 'fillers'],
       ['set-commands', 'commands'],
-      ['set-capitalize', 'capitalize']
+      ['set-capitalize', 'capitalize'],
+      ['set-smartlist', 'smartList']
     ];
     for (const [id, key] of toggles) {
       $(id).addEventListener('change', (event) => {

@@ -7,6 +7,7 @@ const LANGUAGES = ['en', 'hinglish', 'auto', 'es', 'fr', 'de', 'it', 'pt', 'nl',
 const THEMES = ['system', 'light', 'dark'];
 const ENGINES = ['local', 'groq'];
 const GROQ_MODELS = ['whisper-large-v3', 'whisper-large-v3-turbo'];
+const HINGLISH_OUTPUTS = ['english', 'roman'];
 
 // Hinglish is Hindi+English speech written in Latin letters, so whisper gets
 // "hi" and the transcript is romanised afterwards.
@@ -28,6 +29,7 @@ const DEFAULT_SETTINGS = {
   holdKeys: ['ControlLeft', 'AltLeft'],
   micName: '',
   language: 'en',
+  hinglishOutput: 'english',
   engine: 'local',
   groqModel: 'whisper-large-v3',
   handsFree: true,
@@ -37,6 +39,7 @@ const DEFAULT_SETTINGS = {
   fillers: true,
   commands: true,
   capitalize: true,
+  smartList: true,
   theme: 'system'
 };
 
@@ -55,6 +58,7 @@ function sanitizeSettings(input, base) {
     holdKeys: holdKeys.length ? holdKeys : DEFAULT_SETTINGS.holdKeys.slice(),
     micName: (typeof rawMic === 'string' ? rawMic : '').trim().slice(0, LIMITS.micName),
     language: oneOf(pick('language'), LANGUAGES, 'en'),
+    hinglishOutput: oneOf(pick('hinglishOutput'), HINGLISH_OUTPUTS, 'english'),
     engine: oneOf(pick('engine'), ENGINES, 'local'),
     groqModel: oneOf(pick('groqModel'), GROQ_MODELS, GROQ_MODELS[0]),
     handsFree: bool(src.handsFree, bool(cur.handsFree, true)),
@@ -64,6 +68,7 @@ function sanitizeSettings(input, base) {
     fillers: bool(src.fillers, bool(cur.fillers, true)),
     commands: bool(src.commands, bool(cur.commands, true)),
     capitalize: bool(src.capitalize, bool(cur.capitalize, true)),
+    smartList: bool(src.smartList, bool(cur.smartList, true)),
     theme: oneOf(pick('theme'), THEMES, 'system')
   };
 }
@@ -108,6 +113,7 @@ module.exports = {
   THEMES,
   ENGINES,
   GROQ_MODELS,
+  HINGLISH_OUTPUTS,
   LIMITS,
   whisperLanguage,
   sanitizeSettings,

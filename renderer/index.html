@@ -171,6 +171,14 @@
               <select id="lang-select" class="input select"></select>
               <p class="hint lang-hint" id="lang-hint"></p>
             </div>
+            <div class="field" id="hinglish-output-field" hidden>
+              <label class="field-label" for="hinglish-output">Hinglish output</label>
+              <select id="hinglish-output" class="input select">
+                <option value="english">Convert to English (meaning)</option>
+                <option value="roman">Roman Hinglish (as typed)</option>
+              </select>
+              <p class="hint">"English" keeps meaning in clear English. "Roman Hinglish" keeps Hindi+English in Latin letters.</p>
+            </div>
             <div class="toggles">
               <label class="toggle">
                 <input type="checkbox" id="set-handsfree">
@@ -201,7 +209,12 @@
               <label class="toggle sub" id="toggle-commands">
                 <input type="checkbox" id="set-commands">
                 <span class="toggle-track"></span>
-                <span class="toggle-text"><strong>Spoken commands</strong><small>“comma”, “new line”, “press enter” and friends.</small></span>
+                <span class="toggle-text"><strong>Spoken commands</strong><small>"comma", "new line", "press enter", "delete last word" and friends.</small></span>
+              </label>
+              <label class="toggle sub" id="toggle-smartlist">
+                <input type="checkbox" id="set-smartlist">
+                <span class="toggle-track"></span>
+                <span class="toggle-text"><strong>Smart lists</strong><small>Turns "one... two... three..." into a numbered list.</small></span>
               </label>
               <label class="toggle sub" id="toggle-capitalize">
                 <input type="checkbox" id="set-capitalize">

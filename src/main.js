@@ -257,16 +257,21 @@ function run() {
   function hideMainForQuick(q) {
     if (q.hiddenMain) return;
     q.hiddenMain = true;
-    if (SMOKE || !win || win.isDestroyed() || !win.isVisible()) return;
-    if (tray) win.hide();
-    else win.minimize();
+    if (SMOKE || !win || win.isDestroyed()) return;
+    if (win.isVisible()) {
+      if (tray) win.hide();
+      else win.minimize();
+    }
   }
 
   async function stepAsideForPaste(q) {
     if (!q || SMOKE) return;
-    if (!win || win.isDestroyed() || !win.isVisible() || !win.isFocused()) return;
-    if (tray) win.hide();
-    else win.minimize();
+    const overlayVisible = overlayWin && !overlayWin.isDestroyed() && overlayWin.isVisible();
+    if (overlayVisible) overlayWin.hide();
+    if (win && !win.isDestroyed() && win.isVisible()) {
+      if (tray) win.hide();
+      else if (win.isFocused()) win.minimize();
+    }
     await new Promise((resolve) => setTimeout(resolve, PASTE_FOCUS_MS));
   }
 
@@ -492,7 +497,8 @@ function run() {
       commands: s.commands,
       fillers: s.fillers,
       capitalize: s.capitalize,
-      english: s.language === 'en' || s.language === 'auto'
+      smartList: s.smartList,
+      english: s.language === 'en' || s.language === 'auto' || (s.language === 'hinglish' && s.hinglishOutput === 'english')
     };
   }
 
@@ -597,11 +603,10 @@ function run() {
 
       const shouldPaste = !!text && settings.autoPaste;
       if (q && (shouldPaste || cleaned.enter)) await stepAsideForPaste(q);
-      let sent = false;
-      if (text) {
-        if (shouldPaste) sent = helper.paste(text);
-        else sent = helper.copy(text);
-      }
+      let copied = false;
+      let pasted = false;
+      if (text) copied = helper.copy(text);
+      if (text && shouldPaste) pasted = helper.paste(text);
       if (cleaned.enter) helper.enter();
 
       const entry = {
@@ -616,12 +621,12 @@ function run() {
       };
       store.data.history = addEntry(store.data.history, entry);
       commit();
-      state.last = { entry, autoPasted: settings.autoPaste && !!text, at: entry.t };
+      state.last = { entry, autoPasted: shouldPaste && pasted, at: entry.t };
       broadcast('dictation:result', state.last);
       pushData();
       if (state.lastError) setError('');
       if (q) {
-        const outcome = !text ? 'enter' : shouldPaste ? (sent ? 'pasted' : 'failed') : 'copied';
+        const outcome = !text ? 'enter' : shouldPaste ? (pasted ? 'pasted' : (copied ? 'copied' : 'failed')) : (copied ? 'copied' : 'failed');
         finishQuick(q, doneOverlay(outcome), OVERLAY_DONE_MS);
       }
     } catch (err) {
@@ -964,6 +969,10 @@ function run() {
   }
 
   app.on('second-instance', () => showWindow());
+
+  app.on('window-all-closed', () => {
+    if (process.platform !== 'darwin' && !quitting && !tray) app.quit();
+  });
 
   app.whenReady().then(() => {
     if (SMOKE) {
