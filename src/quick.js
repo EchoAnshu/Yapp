@@ -17,7 +17,7 @@ function phaseOverlay(phase, options) {
     return {
       kind: 'listening',
       title: 'Listening',
-      detail: 'Speak now. I will clean it up and paste it.',
+      detail: 'Speak now. I’ll stop after a short pause, clean it up, then paste it.',
       canStop: true,
       canCancel: true,
       elapsedMs: Math.max(0, Number(o.elapsedMs) || 0)

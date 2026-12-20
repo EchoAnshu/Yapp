@@ -15,6 +15,7 @@ test('quick overlay: starting and listening controls', () => {
   assert.equal(listening.canStop, true);
   assert.equal(listening.canCancel, true);
   assert.equal(listening.elapsedMs, 1250);
+  assert.match(listening.detail, /stop after a short pause/i);
   assert.equal(phaseOverlay('recording').kind, 'listening');
 });
 

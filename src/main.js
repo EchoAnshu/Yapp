@@ -32,7 +32,10 @@ const OVERLAY_EDGE = 28;
 const OVERLAY_DONE_MS = 1700;
 const OVERLAY_ERROR_MS = 3400;
 const OVERLAY_CANCELED_MS = 700;
-const PASTE_FOCUS_MS = 180;
+const PASTE_FOCUS_MS = 260;
+const AUTO_STOP_SILENCE_MS = 1800;
+const AUTO_STOP_MIN_SPEECH_MS = 500;
+const AUTO_STOP_VOICE_LEVEL = 0.018;
 const REPO_URL = 'https://github.com/EchoAnshu/Yapp';
 const SMOKE = process.argv.includes('--smoke');
 const AUTO_START_ARG = '--autostart';
@@ -105,7 +108,9 @@ function run() {
     phase: 'idle',
     locked: false,
     last: null,
-    capturingKeys: false
+    capturingKeys: false,
+    speechHeardAt: 0,
+    silenceSince: 0
   };
 
   function iconPath(name) {
@@ -214,13 +219,21 @@ function run() {
     paintOverlay(info);
   }
 
-  function startQuick() {
+  function startQuick(autoStop) {
     if (overlayHideTimer) {
       clearTimeout(overlayHideTimer);
       overlayHideTimer = null;
     }
     if (quick) quick.active = false;
-    quick = { active: true, canceling: false, hiddenMain: false, listeningAt: 0 };
+    quick = {
+      active: true,
+      autoStop: autoStop !== false,
+      canceling: false,
+      hiddenMain: false,
+      listeningAt: 0,
+      heardAt: 0,
+      silenceSince: 0
+    };
     return quick;
   }
 
@@ -264,6 +277,12 @@ function run() {
       if (!q.listeningAt) q.listeningAt = Date.now();
       hideMainForQuick(q);
     }
+    if (phase === 'starting') {
+      q.heardAt = 0;
+      q.silenceSince = 0;
+      state.speechHeardAt = 0;
+      state.silenceSince = 0;
+    }
     const info = phaseOverlay(phase, {
       canceling: q.canceling,
       elapsedMs: q.listeningAt ? Date.now() - q.listeningAt : 0
@@ -276,6 +295,36 @@ function run() {
     if (dictation.phase === 'starting' || dictation.phase === 'recording' || dictation.phase === 'locked') {
       dictation.requestStop();
     }
+  }
+
+  function noteSpeechLevel(level) {
+    if (!dictation) return;
+    if (dictation.phase !== 'recording' && dictation.phase !== 'locked') return;
+    const autoStop = !!(state.locked || (quick && quick.active && quick.autoStop));
+    if (!autoStop) return;
+    const now = Date.now();
+    const heard = level >= AUTO_STOP_VOICE_LEVEL;
+    if (heard) {
+      if (!state.speechHeardAt) state.speechHeardAt = now;
+      if (quick && quick.active) quick.heardAt = state.speechHeardAt;
+      state.silenceSince = 0;
+      if (quick && quick.active) quick.silenceSince = 0;
+      return;
+    }
+    if (!state.speechHeardAt || state.silenceSince) return;
+    state.silenceSince = now;
+    if (quick && quick.active) quick.silenceSince = now;
+  }
+
+  function maybeAutoStop() {
+    if (!dictation) return;
+    if (dictation.phase !== 'recording' && dictation.phase !== 'locked') return;
+    const autoStop = !!(state.locked || (quick && quick.active && quick.autoStop));
+    if (!autoStop || !state.speechHeardAt || !state.silenceSince) return;
+    const now = Date.now();
+    if (now - state.speechHeardAt < AUTO_STOP_MIN_SPEECH_MS) return;
+    if (now - state.silenceSince < AUTO_STOP_SILENCE_MS) return;
+    dictation.requestStop();
   }
 
   function quickTalkCancel() {
@@ -673,6 +722,8 @@ function run() {
         const level = Math.max(0, Math.min(1, value / 1000));
         broadcast('dictation:level', level);
         if (quick && quick.active) sendOverlay('overlay:level', level);
+        noteSpeechLevel(level);
+        maybeAutoStop();
       }
     });
     helper.on('mics', (list) => {
@@ -853,7 +904,7 @@ function run() {
       },
       toggleDictation: () => {
         if (!dictation) return true;
-        if (dictation.phase === 'idle') startQuick();
+        if (dictation.phase === 'idle') startQuick(true);
         dictation.uiToggle();
         return true;
       },
