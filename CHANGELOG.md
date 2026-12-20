@@ -2,6 +2,20 @@
 
 All notable changes to Yapp are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.4.3] - 2026-12-18
+
+### Added
+
+- Quick dictation popup for the talk pad: clicking the pad starts hands-free listening and shows a compact floating bar with listening state, live level bars, timer, Stop and Cancel. The bar is always on top, non-activating (`focusable: false`) and hidden from the taskbar. Yapp steps aside when recording starts (hides to the tray, or minimizes if no tray) so the previous app keeps focus.
+- Overlay UI (`renderer/overlay.html`, `renderer/overlay.css`, `renderer/overlay.js`) and sandboxed preload (`src/overlay-preload.js`) with only stop, cancel, state and level channels; `src/ipc.js` sender-checks overlay channels against `renderer/overlay.html`. Pure wording/state helpers live in `src/quick.js`.
+- Popup states: Opening microphone, Listening (level bars + mm:ss timer + Stop/Cancel), Finishing/Canceling, Transcribing & cleaning, then Pasted, Copied, Enter pressed, Canceled, or a clear error (no speech, too short, nothing left after cleanup, transcription failure). Results hide automatically.
+- Unit tests for overlay wording/states and overlay IPC trust (`tests/quick.test.js`, `tests/ipc.test.js`).
+
+### Changed
+
+- Studio copy now explains the floating quick-dictation popup. `handleCapture` carries quick-session state, reports progress/results to the overlay, and if Yapp regained focus before pasting it steps aside again before `Ctrl+V` so text still lands in the external app. Auto-paste off still reports Copied; `cleaned.enter` still sends Enter.
+- Version bumped to 0.4.3.
+
 ## [0.4.2] - 2026-12-18
 
 ### Added

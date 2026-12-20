@@ -11,6 +11,7 @@ Yapp is an independent, clean-room project inspired by [Voxa](https://github.com
 ## Features
 
 - **Talk keys** - hold a chord (default `Left Ctrl + Left Alt`, up to 3 keys) and speak. Release to transcribe and paste. A quick tap toggles hands-free listening; tap again to finish. `Esc` cancels a recording.
+- **Quick dictation popup** - click the talk pad instead of using the chord. Yapp steps aside and a compact always-on-top bar (which never takes focus) shows listening state, live levels, a timer and Stop/Cancel. Stop to clean and paste into the app you were in; Cancel or `Esc` discards it. Yapp waits in the tray afterwards.
 - **On-device transcription** - whisper.cpp with a GGML model (`ggml-small.en.bin` by default), multi-threaded, language selectable (English, Hinglish, auto, Spanish, French, German, Italian, Portuguese, Dutch, Russian, Hindi, Japanese, Korean, Chinese). A warm whisper-server keeps the model in memory, so each dictation only pays for decoding.
 - **Hinglish** - Hindi + English speech typed in Roman letters ("kal meeting hai"): pick Hinglish on the Studio screen or in Settings. For the best accuracy use the Groq cloud engine (`whisper-large-v3`); the local engine uses the multilingual model with a Roman-script prompt, plus a rule-based Devanagari-to-Latin fallback (typed-Hinglish spellings like `karna`, `nahi`, `theek`, `meeting`), and is noticeably less accurate on Hindi.
 - **Groq cloud engine (optional)** - switch Settings -> Transcription engine to Groq cloud to transcribe with `whisper-large-v3` (or `whisper-large-v3-turbo`) instead of the local model. Much better Hindi, Hinglish and non-English accuracy, and faster on slow CPUs. Off by default; the API key is encrypted with the operating system's secure storage (Electron `safeStorage`) and is never written to the renderer, logs or command lines. Recordings are uploaded only while this engine is selected.
@@ -69,15 +70,16 @@ Yapp looks for the engine and helper in this order:
 | Action | How |
 | --- | --- |
 | Talk | Hold your talk keys, speak, release |
-| Hands-free | Tap the talk keys once (or click the talk pad), then tap again to finish |
-| Cancel | Press `Esc` while listening |
+| Hands-free | Tap the talk keys once, then tap again to finish; clicking the talk pad starts quick dictation with the floating popup |
+| Quick popup | Click the talk pad. Yapp steps aside so your previous app keeps focus; click Stop in the popup (or tap the talk keys) to clean and paste, or Cancel/`Esc` to discard. Click the tray icon to reopen Yapp |
+| Cancel | Press `Esc` while listening, or click Cancel in the popup |
 | Change the chord | Studio or Settings -> Change shortcut, then hold the keys you want (up to 3 valid keys, e.g. modifiers, letters, digits, F-keys); `Esc` cancels |
 | Finish a sentence | Say "press enter" at the end to send Enter after pasting |
 | Undo a phrase | Say "actually ..." / "no wait ..." / "I mean ..." or "scratch that" |
 
 Spoken language has its own quick selector on the Studio screen (also in Settings), so you can flip between English and Hinglish without opening Settings.
 
-After each dictation the cleaned text is pasted with `Ctrl+V` (or copied to the clipboard if auto-paste is off). Pasting uses the clipboard, so the clipboard will hold the dictated text afterwards.
+After each dictation the cleaned text is pasted with `Ctrl+V` (or copied to the clipboard if auto-paste is off). Pasting uses the clipboard, so the clipboard will hold the dictated text afterwards. In quick mode, Stop transcribes and cleans the recording, pastes into the app that has focus, reports Pasted or Copied in the bar, and hides the bar; Yapp stays in the tray until you reopen it. If Yapp itself regained focus before pasting, it steps aside again first.
 
 Recordings under 0.3 seconds or with no speech energy are discarded without calling the engine, so an accidental tap never produces a hallucinated word.
 
@@ -165,7 +167,9 @@ src/config.js           Settings schema, limits, sanitizers
 src/keys.js             DOM key code -> Windows virtual key mapping
 src/store.js            Atomic JSON store with debounced save and flush
 src/ipc.js, preload.js  Narrow IPC surface, sender validation, contextBridge API
-renderer/               index.html, styles.css, app.js (no framework, no remote assets)
+src/quick.js            Quick popup state/wording helpers (pure)
+src/overlay-preload.js  Overlay-only bridge: stop, cancel, state, level
+renderer/               index.html, styles.css, app.js, overlay.html/css/js (no framework, no remote assets)
 ```
 
 The helper owns the global keyboard hook and the microphone, so recording starts in milliseconds even after long idle periods (the selected input device is opened ahead of time and the helper is warmed at startup). Main process, helper, and renderer talk only through small line-based or IPC protocols; all validation and cleanup logic is in plain Node modules covered by tests.
@@ -180,6 +184,7 @@ The helper owns the global keyboard hook and the microphone, so recording starts
 - Microphone names are truncated at 31 characters by WinMM.
 - Start with Windows is opt-in: it adds a `Yapp` value to the current user's Windows startup (`HKCU\Software\Microsoft\Windows\CurrentVersion\Run`) and launches hidden in the tray; turn it off in Settings -> System or from the tray menu.
 - Pasting sends `Ctrl+V`, which most apps accept; some terminals expect `Ctrl+Shift+V`.
+- The quick popup is deliberately non-activating so pasting keeps its target. Its Stop and Cancel buttons are mouse controls; `Esc` works while the talk-key hook is available. Hiding Yapp for quick dictation needs the tray (or minimizing if the tray is unavailable).
 
 ## Third-party components
 

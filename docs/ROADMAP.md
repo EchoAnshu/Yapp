@@ -1,7 +1,8 @@
 # Roadmap
 
-## 0.4.2 - current
+## 0.4.3 - current
 
+- Quick dictation popup: click the talk pad to start hands-free listening with an always-on-top, non-activating floating bar (live levels, timer, Stop/Cancel); Yapp steps aside, then pastes the cleaned text into the app that has focus
 - Start with Windows: opt-in Settings -> System toggle and tray checkbox; signs in quietly to the tray (`--autostart`)
 - Code-signing pipeline: `dist:signed` (PFX or installed EV/HSM certificate) and `dist:azure` (Azure Trusted Signing), both with forced signing, plus `verify:sign` and `docs/SIGNING.md`; default `dist` stays unsigned
 - Windows packaging via electron-builder: per-user NSIS installer and portable exe, bundling `yapp-helper.exe`, whisper-cli/whisper-server and both models; unsigned for now (SmartScreen warns)
