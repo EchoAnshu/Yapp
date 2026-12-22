@@ -54,6 +54,17 @@ test('quick overlay: errors split into a short title and detail', () => {
   assert.equal(errorOverlay('x'.repeat(90)).title, 'Something went wrong.');
 });
 
+test('quick overlay: command mode has its own wording', () => {
+  assert.equal(phaseOverlay('starting', { command: true }).title, 'Starting command…');
+  const listening = phaseOverlay('recording', { command: true, elapsedMs: 50 });
+  assert.equal(listening.title, 'Command');
+  assert.match(listening.detail, /make it formal/i);
+  assert.equal(listening.canStop, true);
+  assert.equal(phaseOverlay('stopping', { command: true }).detail, 'Saving your command.');
+  assert.equal(processingOverlay(true, true).title, 'Rewriting…');
+  assert.match(processingOverlay(true, true).detail, /command/i);
+});
+
 test('quick overlay: done wording covers paste, copy, enter and failure', () => {
   assert.deepEqual(doneOverlay('pasted'), { kind: 'done', title: 'Pasted', detail: 'Inserted at your cursor.' });
   assert.deepEqual(doneOverlay('copied'), { kind: 'done', title: 'Copied', detail: 'Ready to paste anywhere.' });

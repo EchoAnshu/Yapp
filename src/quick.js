@@ -5,33 +5,44 @@
 
 function phaseOverlay(phase, options) {
   const o = options || {};
+  const command = !!o.command;
   if (phase === 'starting') {
     return {
       kind: 'starting',
-      title: 'Opening microphone…',
-      detail: 'Getting ready to listen.',
+      title: command ? 'Starting command…' : 'Opening microphone…',
+      detail: command ? 'Get ready to say what to do with the text.' : 'Getting ready to listen.',
       canCancel: true
     };
   }
   if (phase === 'recording' || phase === 'locked') {
     return {
       kind: 'listening',
-      title: 'Listening',
-      detail: 'Speak now. I’ll stop after a short pause, clean it up, then paste it.',
+      title: command ? 'Command' : 'Listening',
+      detail: command
+        ? 'Say what to do with the text, like “make it formal” or “fix grammar.”'
+        : 'Speak now. I’ll stop after a short pause, clean it up, then paste it.',
       canStop: true,
       canCancel: true,
       elapsedMs: Math.max(0, Number(o.elapsedMs) || 0)
     };
   }
   if (phase === 'stopping') {
-    return o.canceling
-      ? { kind: 'stopping', title: 'Canceling…', detail: 'Throwing this one away.' }
+    if (o.canceling) return { kind: 'stopping', title: 'Canceling…', detail: 'Throwing this one away.' };
+    return command
+      ? { kind: 'stopping', title: 'Finishing…', detail: 'Saving your command.' }
       : { kind: 'stopping', title: 'Finishing…', detail: 'Saving your last words.' };
   }
   return null;
 }
 
-function processingOverlay(cloud) {
+function processingOverlay(cloud, command) {
+  if (command) {
+    return {
+      kind: 'processing',
+      title: 'Rewriting…',
+      detail: 'Groq is applying your command.'
+    };
+  }
   return {
     kind: 'processing',
     title: 'Transcribing & cleaning…',

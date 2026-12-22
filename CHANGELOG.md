@@ -2,6 +2,32 @@
 
 All notable changes to Yapp are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.5.0] - 2026-12-23
+
+### Added
+
+- Writing styles: `clean` (default), `email`, `chat`, `notes`, `prompt`, `developer` and `raw`. Styles run locally after clean-up, dictionary and snippet replacement; `raw` bypasses clean-up. Email preserves/splits paragraphs, Chat flattens line breaks, Notes and AI prompt turn prose into bullet/task layouts, and Developer wraps likely code paragraphs in fenced blocks. Settings has a Style selector, disabled when clean-up is off.
+- App-aware writing profiles: the C# helper now tracks the last foreground process outside Yapp and emits `FOREGROUND <base64 exe\tname\ttitle>`; `src/apps.js` maps process names/titles to built-in profiles for AI chats, editors/terminals, mail, chat and notes. Settings adds a "Match style to the active app" toggle (off by default), a detected-app/effective-style hint, and an App rules editor for up to 50 process-name or window-title overrides. Rules beat automatic matching; the manual style is the fallback. Detection is local-only.
+- AI command mode with a dedicated global shortcut (default `Left Ctrl + Left Shift + M`). The helper captures the current selection via `GETSELECTION` (`Ctrl+C` with clipboard preservation on empty copies); when no selection is found, main falls back to the last dictation's cleaned or raw text (capped at 12,000 characters). The overlay shows Command / Rewriting wording, history records `mode: "command"`, and the rewritten result uses the normal paste/copy flow.
+- Groq chat rewrite client in `src/cloud.js`: `rewriteGroq` calls `https://api.groq.com/openai/v1/chat/completions` with `llama-3.3-70b-versatile`, a strict editor system prompt, bounded source/instruction sizes, a 45-second timeout, fence stripping and actionable HTTP/network/empty-response errors. Requires a saved Groq API key even when transcription uses the local engine.
+- Command shortcut validation and capture: `src/keys.js` validates a modifier plus exactly one supported key, converts codes to canonical Electron accelerators and registers/unregisters with `globalShortcut`. Chords containing the whole talk chord are refused because the helper hook would trigger dictation first; registration failure is reported in Settings. The shortcut is suspended while shortcut capture is active so it cannot fire on itself.
+- Phase 2 voice intelligence: local backtracking extended with Hinglish cues (`mera matlab`, `uski jagah`, `iski jagah`, `nahi nahi`, etc.) and `change X to Y` forms; deterministic voice edits (`delete/remove last word`, `delete/remove last sentence`, `undo that`, `start bullet list`, Hinglish `last word/sentence hata do`); smart numbered-list formatting from English and Hinglish spoken sequences; Hinglish output choice (`english` meaning by default or `roman` Hinglish); and a Smart lists toggle.
+- Tests for writing styles, app profiles, command history mode, Groq rewrite mapping, command-key validation, helper foreground/selection parsing, quick command overlay wording and IPC command-key checks. Suite now has 146 tests (143 pass; 3 env-gated integration tests skipped by default).
+
+### Changed
+
+- Settings now includes the command shortcut selector, Writing style section, app-aware toggle, detected-app hint and app rule editor with unsaved/saved state. The smart lists toggle and labels were cleaned up.
+- `cleanText` applies the resolved style at the end of the local pipeline and accepts `style: 'raw'` as a full bypass; `cleanOptions(appInfo)` resolves overrides, automatic app style and manual style consistently with history mode reporting.
+- `startQuick` accepts command/session state; canceling during the pre-roll/starting phase now closes the quick overlay cleanly; overlay wording and processing text distinguish command mode from dictation.
+- Phase 2 completion: quick and hands-free recordings auto-stop after 1.8 s of silence once at least 500 ms of speech has been detected; quick paste now awaits focus longer, hides the overlay before pasting, reports copied fallback when pasting fails, and gets out of the way even if the main window is not focused.
+- `README.md`, `docs/ROADMAP.md` and `docs/REFERENCE_REVIEW.md` document styles, app profiles, command mode and its Groq key/privacy behavior.
+- Version bumped to 0.5.0.
+
+### Fixed
+
+- Quick dictation now stops automatically after a spoken pause instead of waiting for a manual Stop, and still pastes/copies after stepping aside.
+- Assistant-style quick cancel works while the quick session is still starting, and failed command shortcuts (for example one already owned by another app) show a clear Settings warning instead of silently doing nothing.
+
 ## [0.4.3] - 2026-12-18
 
 ### Added

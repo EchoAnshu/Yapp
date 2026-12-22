@@ -24,6 +24,7 @@ contextBridge.exposeInMainWorld('yapp', {
   copyHistory: invoke('history:copy'),
   listMics: invoke('mics:list'),
   checkKeys: invoke('keys:check'),
+  checkCommandKeys: invoke('keys:check-command'),
   captureKeys: invoke('keys:capture'),
   cancelDictation: invoke('dictation:cancel'),
   toggleDictation: invoke('dictation:toggle'),

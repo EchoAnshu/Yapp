@@ -77,6 +77,30 @@ test('microphone list is decoded from base64', () => {
   ]);
 });
 
+test('foreground app info is decoded from base64', () => {
+  const client = new HelperClient('');
+  const seen = [];
+  client.on('foreground', (info) => seen.push(info));
+  const b64 = (s) => Buffer.from(s, 'utf8').toString('base64');
+  client.onData('FOREGROUND ' + b64('whatsapp.exe\tWhatsApp\tWhatsApp — Ravi') + '\n');
+  assert.deepEqual(client.foreground, { exe: 'whatsapp.exe', name: 'WhatsApp', title: 'WhatsApp — Ravi' });
+  assert.deepEqual(seen, [client.foreground]);
+  client.onData('FOREGROUND ' + b64('\t\t') + '\n');
+  assert.deepEqual(seen.length, 1);
+});
+
+test('selection events are decoded and empty selections are reported', () => {
+  const client = new HelperClient('');
+  const seen = [];
+  client.on('selection', (text) => seen.push(text));
+  const b64 = (s) => Buffer.from(s, 'utf8').toString('base64');
+  client.onData('SELECTION ' + b64('hello\r\nworld') + '\nSELECTION_EMPTY\n');
+  assert.deepEqual(seen, ['hello\r\nworld', '']);
+  const writes = withFakeProc(client);
+  assert.equal(client.copySelection(), true);
+  assert.deepEqual(writes, ['GETSELECTION\n']);
+});
+
 test('oversized garbage buffer is dropped', () => {
   const client = new HelperClient('');
   const errors = [];
@@ -142,13 +166,15 @@ test('restart kills the old helper and schedules a fresh start', async () => {
   const client = new HelperClient('');
   let killed = 0;
   client.proc = { kill: () => { killed += 1; }, stdin: { destroyed: false, write: () => true } };
-  client.onData('READY 1\n');
+  client.onData('READY 1\nFOREGROUND ' + Buffer.from('code.exe\tCode\tmain.js').toString('base64') + '\n');
+  assert.ok(client.foreground);
   client.restart(5);
   assert.equal(killed, 1);
   assert.equal(client.proc, null);
   assert.equal(client.ready, false);
   assert.equal(client.hookOk, false);
   assert.equal(client.alive, false);
+  assert.equal(client.foreground, null);
   await new Promise((resolve) => setTimeout(resolve, 30));
   assert.equal(client.restartTimer, null);
 });

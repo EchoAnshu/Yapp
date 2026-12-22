@@ -58,6 +58,27 @@ test('overlay IPC only accepts the overlay renderer and calls the overlay API', 
   assert.deepEqual(calls, ['stop', 'cancel']);
 });
 
+test('command key check is routed to the main process API', async () => {
+  const ipc = fakeIpcMain();
+  const mainFile = path.resolve('renderer/index.html');
+  let got = null;
+  registerIpc(ipc, {
+    getState: () => ({}),
+    ready: () => {},
+    checkCommandKeys: (codes) => {
+      got = codes;
+      return { valid: true, codes, names: ['Ctrl'] };
+    }
+  }, mainFile);
+  const result = await ipc.invoke('keys:check-command', fileEvent(mainFile), ['ControlLeft', 'ShiftLeft', 'KeyM']);
+  assert.deepEqual(got, ['ControlLeft', 'ShiftLeft', 'KeyM']);
+  assert.equal(result.valid, true);
+  assert.throws(
+    () => ipc.invoke('keys:check-command', fileEvent(path.resolve('renderer/other.html')), []),
+    /Untrusted sender/
+  );
+});
+
 test('overlay IPC is not registered without an overlay file', () => {
   const ipc = fakeIpcMain();
   registerIpc(ipc, { getState: () => ({}), ready: () => {} }, path.resolve('renderer/index.html'));

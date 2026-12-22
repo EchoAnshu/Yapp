@@ -66,4 +66,62 @@ function codesToVks(codes) {
   return validateHoldKeys(codes).map(codeToVk);
 }
 
-module.exports = { codeToVk, isModifierCode, isValidHoldKey, keyName, validateHoldKeys, codesToVks, MAX_HOLD_KEYS };
+const ACCEL_MODIFIERS = {
+  ControlLeft: 'Control', ControlRight: 'Control',
+  AltLeft: 'Alt', AltRight: 'Alt',
+  ShiftLeft: 'Shift', ShiftRight: 'Shift',
+  MetaLeft: 'Super', MetaRight: 'Super'
+};
+
+const ACCEL_KEYS = {
+  Space: 'Space', Tab: 'Tab', Enter: 'Enter', NumpadEnter: 'Enter', Backspace: 'Backspace',
+  Delete: 'Delete', Insert: 'Insert', Home: 'Home', End: 'End', PageUp: 'PageUp', PageDown: 'PageDown',
+  ArrowLeft: 'Left', ArrowUp: 'Up', ArrowRight: 'Right', ArrowDown: 'Down'
+};
+
+function accelKeyToken(code) {
+  if (ACCEL_KEYS[code]) return ACCEL_KEYS[code];
+  let m;
+  if ((m = /^Key([A-Z])$/.exec(code))) return m[1];
+  if ((m = /^Digit(\d)$/.exec(code))) return m[1];
+  if ((m = /^F(\d{1,2})$/.exec(code)) && Number(m[1]) >= 1 && Number(m[1]) <= 24) return code;
+  return '';
+}
+
+function validateCommandKeys(list) {
+  const keys = validateHoldKeys(list);
+  const mods = [];
+  const plain = [];
+  for (const code of keys) {
+    if (isModifierCode(code)) {
+      if (!mods.includes(code)) mods.push(code);
+    } else if (accelKeyToken(code)) {
+      plain.push(code);
+    }
+  }
+  if (!mods.length || plain.length !== 1) return [];
+  return mods.concat(plain).slice(0, MAX_HOLD_KEYS);
+}
+
+function codesToAccelerator(codes) {
+  const keys = validateCommandKeys(codes);
+  if (!keys.length) return '';
+  const mods = [];
+  for (const name of ['Control', 'Alt', 'Shift', 'Super']) {
+    if (keys.some((code) => ACCEL_MODIFIERS[code] === name)) mods.push(name);
+  }
+  const main = keys.find((code) => !ACCEL_MODIFIERS[code]);
+  return mods.concat(accelKeyToken(main)).join('+');
+}
+
+module.exports = {
+  codeToVk,
+  isModifierCode,
+  isValidHoldKey,
+  keyName,
+  validateHoldKeys,
+  codesToVks,
+  validateCommandKeys,
+  codesToAccelerator,
+  MAX_HOLD_KEYS
+};

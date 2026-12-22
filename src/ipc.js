@@ -27,6 +27,7 @@ function registerIpc(ipcMain, api, trustedFile, overlayFile) {
     'history:copy': (id) => api.copyHistory(id),
     'mics:list': () => api.listMics(),
     'keys:check': (codes) => api.checkKeys(codes),
+    'keys:check-command': (codes) => api.checkCommandKeys(codes),
     'keys:capture': (active) => api.captureKeys(active),
     'dictation:cancel': () => api.cancelDictation(),
     'dictation:toggle': () => api.toggleDictation(),

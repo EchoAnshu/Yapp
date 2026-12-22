@@ -1,6 +1,6 @@
 'use strict';
 
-const { validateHoldKeys } = require('./keys');
+const { validateHoldKeys, validateCommandKeys } = require('./keys');
 const { sanitizeHistory } = require('./history');
 
 const LANGUAGES = ['en', 'hinglish', 'auto', 'es', 'fr', 'de', 'it', 'pt', 'nl', 'ru', 'hi', 'ja', 'ko', 'zh'];
@@ -8,6 +8,7 @@ const THEMES = ['system', 'light', 'dark'];
 const ENGINES = ['local', 'groq'];
 const GROQ_MODELS = ['whisper-large-v3', 'whisper-large-v3-turbo'];
 const HINGLISH_OUTPUTS = ['english', 'roman'];
+const STYLES = ['clean', 'raw', 'email', 'chat', 'notes', 'prompt', 'developer'];
 
 // Hinglish is Hindi+English speech written in Latin letters, so whisper gets
 // "hi" and the transcript is romanised afterwards.
@@ -22,7 +23,8 @@ const LIMITS = {
   pairKey: 80,
   pairText: 400,
   snippetText: 2000,
-  cloudKey: 4000
+  cloudKey: 4000,
+  appRules: 50
 };
 
 const DEFAULT_SETTINGS = {
@@ -40,6 +42,10 @@ const DEFAULT_SETTINGS = {
   commands: true,
   capitalize: true,
   smartList: true,
+  style: 'clean',
+  appStyles: false,
+  appOverrides: [],
+  commandKeys: ['ControlLeft', 'ShiftLeft', 'KeyM'],
   theme: 'system'
 };
 
@@ -53,9 +59,20 @@ function sanitizeSettings(input, base) {
   const pick = (key) => (key in src ? src[key] : cur[key]);
 
   const holdKeys = validateHoldKeys(pick('holdKeys'));
+  const effectiveHold = holdKeys.length ? holdKeys : DEFAULT_SETTINGS.holdKeys;
+  const curCommandKeys = validateCommandKeys(cur.commandKeys);
+  let commandKeys = 'commandKeys' in src ? validateCommandKeys(src.commandKeys) : curCommandKeys;
+  if (!commandKeys.length) {
+    const fallback = curCommandKeys.length ? curCommandKeys : DEFAULT_SETTINGS.commandKeys.slice();
+    commandKeys = fallback;
+  }
+  // A command chord that contains the whole talk chord would trigger dictation
+  // inside the helper hook, so refuse it instead of registering a broken combo.
+  if (commandKeys.length && effectiveHold.every((code) => commandKeys.includes(code))) commandKeys = [];
   const rawMic = pick('micName');
   return {
     holdKeys: holdKeys.length ? holdKeys : DEFAULT_SETTINGS.holdKeys.slice(),
+    commandKeys,
     micName: (typeof rawMic === 'string' ? rawMic : '').trim().slice(0, LIMITS.micName),
     language: oneOf(pick('language'), LANGUAGES, 'en'),
     hinglishOutput: oneOf(pick('hinglishOutput'), HINGLISH_OUTPUTS, 'english'),
@@ -69,8 +86,26 @@ function sanitizeSettings(input, base) {
     commands: bool(src.commands, bool(cur.commands, true)),
     capitalize: bool(src.capitalize, bool(cur.capitalize, true)),
     smartList: bool(src.smartList, bool(cur.smartList, true)),
+    style: oneOf(pick('style'), STYLES, 'clean'),
+    appStyles: bool(src.appStyles, bool(cur.appStyles, false)),
+    appOverrides: sanitizeAppOverrides(pick('appOverrides')),
     theme: oneOf(pick('theme'), THEMES, 'system')
   };
+}
+
+function sanitizeAppOverrides(list) {
+  const out = [];
+  for (const item of Array.isArray(list) ? list : []) {
+    if (!isPlainObject(item)) continue;
+    const app = String(item.app == null ? '' : item.app).trim().slice(0, LIMITS.pairKey);
+    const style = oneOf(item.style, STYLES, '');
+    if (!app || !style) continue;
+    const existing = out.findIndex((rule) => rule.app.toLowerCase() === app.toLowerCase());
+    if (existing >= 0) out[existing] = { app, style };
+    else out.push({ app, style });
+    if (out.length >= LIMITS.appRules) break;
+  }
+  return out;
 }
 
 function sanitizePairs(list, keyA, keyB, maxA, maxB, limit) {
@@ -114,11 +149,13 @@ module.exports = {
   ENGINES,
   GROQ_MODELS,
   HINGLISH_OUTPUTS,
+  STYLES,
   LIMITS,
   whisperLanguage,
   sanitizeSettings,
   sanitizeDictionary,
   sanitizeSnippets,
+  sanitizeAppOverrides,
   sanitizeCloudKey,
   sanitizeData
 };

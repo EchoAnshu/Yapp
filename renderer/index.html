@@ -82,6 +82,7 @@
               <li><kbd>Tap</kbd><span>Tap the keys to go hands-free, then tap again to finish.</span></li>
               <li><kbd>Esc</kbd><span>Throw away the recording in progress.</span></li>
               <li><kbd>Say</kbd><span><span class="quote">“new line”</span>, <span class="quote">“comma”</span> or <span class="quote">“press enter”</span> to type punctuation and keys.</span></li>
+              <li><kbd>Cmd</kbd><span>Select text and press your command shortcut, then say <span class="quote">“make it formal”</span> or <span class="quote">“fix grammar”</span>.</span></li>
             </ul>
           </div>
         </div>
@@ -160,6 +161,14 @@
               <p class="hint" id="keys-hint">Click Change, hold the keys you want, then let go. Esc cancels.</p>
             </div>
             <div class="field">
+              <span class="field-label">Command shortcut</span>
+              <div id="cmd-keys-capture" class="key-capture">
+                <span id="cmd-keys-chord" class="chord"></span>
+                <button id="cmd-keys-change" class="btn btn-ghost" type="button">Change shortcut</button>
+              </div>
+              <p class="hint" id="cmd-keys-hint">Select text in any app, press this shortcut, then say what to do with it. Falls back to your last dictation.</p>
+            </div>
+            <div class="field">
               <label class="field-label" for="mic-select">Microphone</label>
               <div class="inline-row">
                 <select id="mic-select" class="input select"></select>
@@ -214,13 +223,47 @@
               <label class="toggle sub" id="toggle-smartlist">
                 <input type="checkbox" id="set-smartlist">
                 <span class="toggle-track"></span>
-                <span class="toggle-text"><strong>Smart lists</strong><small>Turns "one... two... three..." into a numbered list.</small></span>
+                <span class="toggle-text"><strong>Smart lists</strong><small>Turn "one... two... three..." into a numbered list.</small></span>
               </label>
               <label class="toggle sub" id="toggle-capitalize">
                 <input type="checkbox" id="set-capitalize">
                 <span class="toggle-track"></span>
                 <span class="toggle-text"><strong>Sentence case</strong><small>Capitalize sentence starts and the word “I”.</small></span>
               </label>
+            </div>
+
+            <div class="settings-divider" role="separator"></div>
+            <p class="section-label">Writing style</p>
+            <div class="field">
+              <label class="field-label" for="style">Style</label>
+              <select id="style" class="input select">
+                <option value="clean">Clean (default)</option>
+                <option value="email">Email</option>
+                <option value="chat">Chat</option>
+                <option value="notes">Notes</option>
+                <option value="prompt">AI prompt</option>
+                <option value="developer">Developer</option>
+                <option value="raw">Raw</option>
+              </select>
+              <p class="hint">Shapes cleaned text for the destination. Raw skips clean-up and keeps words as heard.</p>
+            </div>
+            <div class="toggles">
+              <label class="toggle sub" id="toggle-appstyles">
+                <input type="checkbox" id="set-appstyles">
+                <span class="toggle-track"></span>
+                <span class="toggle-text"><strong>Match style to the active app</strong><small>Pick Email, Chat, Notes, AI prompt or Developer from the last app used outside Yapp. Detection stays on this computer.</small></span>
+              </label>
+            </div>
+            <p class="hint" id="detected-app-hint">Detected app: none yet</p>
+            <div class="field">
+              <span class="field-label">App rules</span>
+              <div id="app-style-rows"></div>
+              <div class="inline-row app-rules-actions">
+                <button id="app-style-add" class="btn btn-ghost" type="button">Add app rule</button>
+                <button id="app-style-save" class="btn btn-primary" type="button">Save rules</button>
+                <span id="app-rules-note" class="muted small"></span>
+              </div>
+              <p class="hint">Match by process name or window title, e.g. <code>whatsapp.exe</code> or <code>ChatGPT</code>. Rules win over automatic matching; your style above is the fallback.</p>
             </div>
             <div class="field">
               <span class="field-label">Appearance</span>

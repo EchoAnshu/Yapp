@@ -310,10 +310,57 @@ function formatSmartList(text) {
   return items.map((item, i) => (i + 1) + '. ' + item).join('\n');
 }
 
+function applyStyle(text, style) {
+  const s = finalTrim(text);
+  if (!s) return s;
+  const mode = style || 'clean';
+  if (mode === 'email') {
+    const body = s.split(/\n{2,}/).map((p) => p.trim()).filter(Boolean);
+    if (body.length > 1) return body.join('\n\n');
+    const parts = s.split(/(?<=[.!?])\s+/).filter(Boolean);
+    if (parts.length <= 2) return s;
+    const mid = Math.ceil(parts.length / 2);
+    return [parts.slice(0, mid).join(' '), parts.slice(mid).join(' ')].filter(Boolean).join('\n\n');
+  }
+  if (mode === 'chat') return s.replace(/\s*\n+\s*/g, ' ').trim();
+  if (mode === 'notes') {
+    if (/(^|\n)\s*(?:[-*]|\d+[.)])\s+/.test(s)) return s;
+    const parts = s.split(/(?<=[.!?])\s+|\n+/).map((p) => p.trim().replace(/^[-*]\s+/, '')).filter(Boolean);
+    if (parts.length <= 1) return '- ' + s;
+    return parts.map((p) => '- ' + p).join('\n');
+  }
+  if (mode === 'prompt') {
+    const parts = s.split(/(?<=[.!?])\s+|\n+/).map((p) => p.trim()).filter(Boolean);
+    if (parts.length <= 1 || /(^|\n)\s*(?:[-*]|\d+[.)])\s+/.test(s)) return s;
+    return ['Task:', ...parts.map((p) => '- ' + p)].join('\n');
+  }
+  if (mode === 'developer') return formatDeveloper(s);
+  return s;
+}
+
+function formatDeveloper(text) {
+  const s = finalTrim(text);
+  if (!s) return s;
+  if (/(^|\n)\s*`{3}/.test(s)) return s;
+  const blocks = s.split(/\n{2,}/).map((b) => b.trim()).filter(Boolean);
+  return blocks
+    .map((block) => {
+      if (/^(?:[-*]|\d+[.)])\s+/m.test(block)) return block;
+      const lines = block.split('\n');
+      const codeLike = lines.filter((line) => /[{}();=<>[\]]|\b(?:const|let|var|function|def|class|import|from|SELECT|curl|npm|git)\b/.test(line));
+      const proseLike = lines.filter((line) => /[.!?]$/.test(line.trim()) && !/[{};]$/.test(line.trim()));
+      const strong = /[{};]|=>|\b(?:const|let|var|function|def|class|import|SELECT|curl|npm|git)\b/.test(block);
+      const isCode = codeLike.length > 0 && strong && (lines.length >= 2 || !proseLike.length);
+      return isCode ? '```\n' + block.trim() + '\n```' : block;
+    })
+    .join('\n\n');
+}
+
 function cleanText(raw, options) {
   const o = Object.assign(
     {
       mode: 'clean',
+      style: 'clean',
       dictionary: [],
       snippets: [],
       commands: true,
@@ -327,7 +374,9 @@ function cleanText(raw, options) {
 
   const original = String(raw == null ? '' : raw).replace(/\r/g, '').trim();
   if (!original) return { text: '', enter: false, edits: [] };
-  if (o.mode === 'raw') return { text: original.replace(/\s+/g, ' '), enter: false, edits: [] };
+  if (o.mode === 'raw' || o.style === 'raw') {
+    return { text: original.replace(/\s+/g, ' '), enter: false, edits: [] };
+  }
 
   let s = original;
   let enter = false;
@@ -349,6 +398,7 @@ function cleanText(raw, options) {
   s = applySnippets(s, o.snippets);
   s = finalTrim(s);
   if (edits.length) s = applyEdits(s, edits);
+  if (o.style && o.style !== 'clean') s = applyStyle(s, o.style);
 
   return { text: s, enter, edits };
 }
@@ -366,5 +416,6 @@ module.exports = {
   applySnippets,
   parseListItems,
   formatSmartList,
-  applyEdits
+  applyEdits,
+  applyStyle
 };

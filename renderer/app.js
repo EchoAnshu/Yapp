@@ -36,6 +36,37 @@
     }
   };
 
+  const STYLE_OPTIONS = [
+    ['clean', 'Clean'],
+    ['email', 'Email'],
+    ['chat', 'Chat'],
+    ['notes', 'Notes'],
+    ['prompt', 'AI prompt'],
+    ['developer', 'Developer'],
+    ['raw', 'Raw']
+  ];
+
+  const KEY_TARGETS = {
+    talk: {
+      capture: 'keys-capture',
+      chord: 'keys-chord',
+      change: 'keys-change',
+      hint: 'keys-hint',
+      setting: 'holdKeys',
+      defaultHint: 'Click Change, hold the keys you want, then let go. Esc cancels.',
+      captureHint: 'Hold the keys you want, then let go. Esc cancels.'
+    },
+    command: {
+      capture: 'cmd-keys-capture',
+      chord: 'cmd-keys-chord',
+      change: 'cmd-keys-change',
+      hint: 'cmd-keys-hint',
+      setting: 'commandKeys',
+      defaultHint: 'Select text in any app, press this shortcut, then say what to do with it. Falls back to your last dictation.',
+      captureHint: 'Hold a modifier plus one key (for example Ctrl + Shift + M), then let go. Esc cancels.'
+    }
+  };
+
   const LIVE_PHASES = ['starting', 'recording', 'locked', 'stopping'];
   const BARS = 36;
 
@@ -49,10 +80,13 @@
     tab: 'studio',
     wordsDirty: false,
     drafts: { dictionary: [], snippets: [] },
+    appRules: [],
+    appRulesDirty: false,
     historyQuery: '',
     clearArmed: false,
     clearTimer: 0,
     capturing: false,
+    capturingTarget: '',
     captureCodes: [],
     pressed: new Set(),
     phaseSince: 0,
@@ -167,12 +201,56 @@
 
   /* ---------- status, pad, chord ---------- */
 
+  function styleLabel(style) {
+    const found = STYLE_OPTIONS.find((item) => item[0] === style);
+    return found ? found[1] : 'Clean';
+  }
+
+  function renderCommandHint() {
+    const def = KEY_TARGETS.command;
+    const hint = $(def.hint);
+    if (!hint || !app.data) return;
+    if (app.capturing && app.capturingTarget === 'command') return;
+    if (!app.data.commandChordNames || !app.data.commandChordNames.length) {
+      hint.textContent = 'No command shortcut set — choose a modifier plus one key that does not contain your talk keys.';
+      hint.classList.add('is-bad');
+      return;
+    }
+    if (app.status && app.status.commandShortcutOk === false) {
+      hint.textContent = 'This shortcut could not be registered — choose another combination. ' + def.defaultHint;
+      hint.classList.add('is-bad');
+      return;
+    }
+    hint.textContent = def.defaultHint;
+    hint.classList.remove('is-bad');
+  }
+
   function renderChord() {
     if (!app.data) return;
-    const names = app.data.chordNames;
+    const names = app.data.chordNames || [];
     setChord($('studio-chord'), names);
-    if (!app.capturing) setChord($('keys-chord'), names);
     $('status-key').textContent = names.join(' + ');
+    for (const target of Object.keys(KEY_TARGETS)) {
+      const def = KEY_TARGETS[target];
+      if (app.capturing && app.capturingTarget === target) continue;
+      setChord($(def.chord), target === 'command' ? app.data.commandChordNames || [] : names);
+    }
+    renderCommandHint();
+  }
+
+  function renderDetectedApp() {
+    const hint = $('detected-app-hint');
+    if (!hint || !app.data) return;
+    const s = app.status;
+    if (!s || !s.detectedApp) {
+      hint.textContent = 'Detected app: none yet — use another app once; the last app outside Yapp is remembered.';
+      return;
+    }
+    if (app.data.settings.appStyles) {
+      hint.textContent = 'Detected app: ' + s.detectedApp + ' → ' + styleLabel(s.detectedStyle);
+    } else {
+      hint.textContent = 'Detected app: ' + s.detectedApp + ' (automatic matching is off; manual style: ' + styleLabel(app.data.settings.style) + ')';
+    }
   }
 
   function isCloud(s) {
@@ -236,6 +314,8 @@
     $('status-text').textContent = text;
     if (s.phase === 'recording' || s.phase === 'locked') resetMeter();
     renderStudio(s);
+    renderDetectedApp();
+    renderCommandHint();
   }
 
   function renderStudio(s) {
@@ -405,7 +485,7 @@
     const shown = entry.out || entry.raw;
     text.textContent = shown || '(no text)';
     text.classList.remove('is-empty');
-    badge.textContent = (entry.mode === 'raw' ? 'Raw' : 'Clean') + ' · ' + (last.autoPasted ? 'pasted' : 'copied');
+    badge.textContent = (entry.mode === 'raw' ? 'Raw' : entry.mode === 'command' ? 'Command' : 'Clean') + ' · ' + (last.autoPasted ? 'pasted' : 'copied');
     meta.textContent = [formatTime(entry.t), entry.words + ' words', entry.secs + 's'].join(' · ');
     copy.disabled = !shown;
   }
@@ -451,8 +531,9 @@
     const item = el('li', 'history-item');
     const main = el('div', 'history-main');
     const text = el('p', 'history-text', entry.out || entry.raw);
+    const modeLabel = entry.mode === 'raw' ? 'raw' : entry.mode === 'command' ? 'command' : 'cleaned';
     const meta = el('span', 'history-meta muted small',
-      [formatTime(entry.t), entry.words + ' words', entry.secs + 's', entry.mode === 'raw' ? 'raw' : 'cleaned'].join(' · '));
+      [formatTime(entry.t), entry.words + ' words', entry.secs + 's', modeLabel].join(' · '));
     main.append(text, meta);
 
     const actions = el('div', 'history-actions');
@@ -639,6 +720,94 @@
     }
   }
 
+  function updateAppRulesNote() {
+    const note = $('app-rules-note');
+    if (note) note.textContent = app.appRulesDirty ? 'Unsaved rules' : '';
+  }
+
+  function markAppRulesDirty() {
+    app.appRulesDirty = true;
+    updateAppRulesNote();
+  }
+
+  function resetAppRules() {
+    const list = app.data && Array.isArray(app.data.settings.appOverrides) ? app.data.settings.appOverrides : [];
+    app.appRules = list.map((rule) => ({ app: rule.app || '', style: rule.style || 'clean' }));
+    app.appRulesDirty = false;
+    updateAppRulesNote();
+  }
+
+  function renderAppRules() {
+    const container = $('app-style-rows');
+    if (!container) return;
+    container.textContent = '';
+    app.appRules.forEach((rule, index) => {
+      const row = el('div', 'app-rule-row');
+      const field = el('input', 'input');
+      field.type = 'text';
+      field.maxLength = 80;
+      field.placeholder = 'whatsapp.exe or ChatGPT';
+      field.value = rule.app || '';
+      field.setAttribute('aria-label', 'App name or window title');
+      field.addEventListener('input', () => {
+        app.appRules[index].app = field.value;
+        markAppRulesDirty();
+      });
+      const select = el('select', 'input select');
+      select.setAttribute('aria-label', 'Style for this app');
+      for (const [value, label] of STYLE_OPTIONS) {
+        const opt = el('option', null, label);
+        opt.value = value;
+        select.append(opt);
+      }
+      select.value = STYLE_OPTIONS.some((item) => item[0] === rule.style) ? rule.style : 'clean';
+      select.addEventListener('change', () => {
+        app.appRules[index].style = select.value;
+        markAppRulesDirty();
+      });
+      const remove = el('button', 'row-remove', '×');
+      remove.type = 'button';
+      remove.setAttribute('aria-label', 'Remove app rule');
+      remove.addEventListener('click', () => {
+        app.appRules.splice(index, 1);
+        markAppRulesDirty();
+        renderAppRules();
+      });
+      row.append(field, select, remove);
+      container.append(row);
+    });
+    updateAppRulesNote();
+  }
+
+  function addAppRule() {
+    const manual = app.data ? app.data.settings.style : 'clean';
+    app.appRules.push({ app: '', style: manual === 'raw' ? 'clean' : manual || 'clean' });
+    markAppRulesDirty();
+    renderAppRules();
+    const row = $('app-style-rows').lastElementChild;
+    if (row) {
+      const first = row.querySelector('input');
+      if (first) first.focus();
+    }
+  }
+
+  async function saveAppRules() {
+    const rules = app.appRules
+      .filter((rule) => rule.app.trim() && rule.style)
+      .map((rule) => ({ app: rule.app.trim(), style: rule.style }));
+    app.appRulesDirty = false;
+    updateAppRulesNote();
+    const saved = await api.setSettings({ appOverrides: rules });
+    if (app.data) {
+      const list = saved && Array.isArray(saved.appOverrides) ? saved.appOverrides : rules;
+      app.appRules = list.map((rule) => ({ app: rule.app || '', style: rule.style || 'clean' }));
+      app.appRulesDirty = false;
+      updateAppRulesNote();
+      renderAppRules();
+    }
+    flash($('app-style-save'), 'Saved');
+  }
+
   function renderSettings() {
     const s = app.data.settings;
     $('set-handsfree').checked = s.handsFree;
@@ -649,12 +818,16 @@
     $('set-commands').checked = s.commands;
     $('set-capitalize').checked = s.capitalize;
     $('set-smartlist').checked = s.smartList !== false;
-    for (const id of ['toggle-fillers', 'toggle-commands', 'toggle-capitalize', 'toggle-smartlist']) {
+    $('set-appstyles').checked = !!s.appStyles;
+    for (const id of ['toggle-fillers', 'toggle-commands', 'toggle-capitalize', 'toggle-smartlist', 'toggle-appstyles']) {
       $(id).classList.toggle('is-disabled', !s.cleanup);
     }
-    for (const id of ['set-fillers', 'set-commands', 'set-capitalize', 'set-smartlist']) {
+    for (const id of ['set-fillers', 'set-commands', 'set-capitalize', 'set-smartlist', 'set-appstyles']) {
       $(id).disabled = !s.cleanup;
     }
+    $('style').value = STYLE_OPTIONS.some((item) => item[0] === s.style) ? s.style : 'clean';
+    $('style').disabled = !s.cleanup;
+    renderAppRules();
     renderMicOptions();
     $('lang-select').value = s.language;
     $('studio-lang').value = s.language;
@@ -662,6 +835,7 @@
     $('hinglish-output-field').hidden = s.language !== 'hinglish';
     $('lang-hint').textContent = languageHint(s.language);
     renderChord();
+    renderDetectedApp();
   }
 
   function renderEngineCard() {
@@ -736,32 +910,53 @@
     if (app.data) renderMicOptions();
   }
 
-  async function startKeyCapture() {
-    if (app.capturing) return;
+  async function startKeyCapture(target) {
+    if (app.capturing || !KEY_TARGETS[target]) return;
+    const def = KEY_TARGETS[target];
     app.capturing = true;
+    app.capturingTarget = target;
     app.captureCodes = [];
     app.pressed = new Set();
     await api.captureKeys(true);
-    $('keys-capture').classList.add('is-capturing');
-    $('keys-change').textContent = 'Cancel';
-    $('keys-hint').textContent = 'Hold the keys you want, then let go. Esc cancels.';
-    $('keys-chord').textContent = 'Press your keys…';
+    if (!app.capturing || app.capturingTarget !== target) return;
+    $(def.capture).classList.add('is-capturing');
+    $(def.change).textContent = 'Cancel';
+    $(def.hint).classList.remove('is-bad');
+    $(def.hint).textContent = def.captureHint;
+    $(def.chord).textContent = 'Press your keys…';
+  }
+
+  async function checkCapturedKeys(target, codes) {
+    return target === 'command' ? api.checkCommandKeys(codes) : api.checkKeys(codes);
   }
 
   async function showCapturePreview() {
-    const res = await api.checkKeys(app.captureCodes);
-    if (!app.capturing) return;
-    if (res.valid) setChord($('keys-chord'), res.names);
-    else $('keys-chord').textContent = 'Those keys cannot be used';
+    const target = app.capturingTarget;
+    if (!app.capturing || !KEY_TARGETS[target]) return;
+    const def = KEY_TARGETS[target];
+    const res = await checkCapturedKeys(target, app.captureCodes);
+    if (!app.capturing || app.capturingTarget !== target) return;
+    if (res.valid) setChord($(def.chord), res.names);
+    else $(def.chord).textContent = 'Those keys cannot be used';
   }
 
   async function finishKeyCapture() {
-    const res = await api.checkKeys(app.captureCodes);
+    const target = app.capturingTarget;
+    if (!app.capturing || !KEY_TARGETS[target]) return;
+    const def = KEY_TARGETS[target];
+    const res = await checkCapturedKeys(target, app.captureCodes);
+    if (!app.capturing || app.capturingTarget !== target) return;
     if (!res.valid) {
       app.captureCodes = [];
       app.pressed = new Set();
-      $('keys-chord').textContent = 'Try other keys…';
-      $('keys-hint').textContent = 'That key cannot be used. Try Ctrl, Alt, Shift, Win, a letter, a number or an F-key.';
+      $(def.chord).textContent = 'Try other keys…';
+      $(def.hint).textContent =
+        target === 'command'
+          ? res.conflict
+            ? 'That combination contains your talk keys. Pick a modifier plus one other key.'
+            : 'Use a modifier plus one letter, number, F-key or navigation key.'
+          : 'That key cannot be used. Try Ctrl, Alt, Shift, Win, a letter, a number or an F-key.';
+      $(def.hint).classList.add('is-bad');
       return;
     }
     app.captureCodes = res.codes;
@@ -770,16 +965,22 @@
 
   async function endKeyCapture(save) {
     if (!app.capturing) return;
+    const target = app.capturingTarget;
+    const def = KEY_TARGETS[target];
     const codes = app.captureCodes.slice();
     app.capturing = false;
+    app.capturingTarget = '';
     app.captureCodes = [];
     app.pressed = new Set();
     await api.captureKeys(false);
-    $('keys-capture').classList.remove('is-capturing');
-    $('keys-change').textContent = 'Change shortcut';
-    $('keys-hint').textContent = 'Click Change, hold the keys you want, then let go. Esc cancels.';
-    if (save && codes.length) await api.setSettings({ holdKeys: codes });
+    if (!def) return;
+    $(def.capture).classList.remove('is-capturing');
+    $(def.change).textContent = 'Change shortcut';
+    $(def.hint).classList.remove('is-bad');
+    $(def.hint).textContent = def.defaultHint;
+    if (save && codes.length) await api.setSettings({ [def.setting]: codes });
     if (app.data) renderChord();
+    renderCommandHint();
   }
 
   function onCaptureKeyDown(event) {
@@ -823,10 +1024,20 @@
     $('theme-toggle').addEventListener('click', () => {
       void api.setSettings({ theme: effectiveTheme() === 'dark' ? 'light' : 'dark' });
     });
-    $('keys-change').addEventListener('click', () => {
-      if (app.capturing) void endKeyCapture(false);
-      else void startKeyCapture();
+    for (const target of Object.keys(KEY_TARGETS)) {
+      $(KEY_TARGETS[target].change).addEventListener('click', () => {
+        if (app.capturing) {
+          if (app.capturingTarget === target) void endKeyCapture(false);
+        } else {
+          void startKeyCapture(target);
+        }
+      });
+    }
+    $('style').addEventListener('change', (event) => {
+      void api.setSettings({ style: event.target.value });
     });
+    $('app-style-add').addEventListener('click', addAppRule);
+    $('app-style-save').addEventListener('click', () => { void saveAppRules(); });
     $('mic-select').addEventListener('change', (event) => {
       void api.setSettings({ micName: event.target.value });
     });
@@ -874,7 +1085,8 @@
       ['set-fillers', 'fillers'],
       ['set-commands', 'commands'],
       ['set-capitalize', 'capitalize'],
-      ['set-smartlist', 'smartList']
+      ['set-smartlist', 'smartList'],
+      ['set-appstyles', 'appStyles']
     ];
     for (const [id, key] of toggles) {
       $(id).addEventListener('change', (event) => {
@@ -923,6 +1135,7 @@
   function onData(data) {
     app.data = data;
     if (!app.wordsDirty) resetDrafts();
+    if (!app.appRulesDirty) resetAppRules();
     renderAll();
   }
 
@@ -941,6 +1154,7 @@
     app.dataFile = initial.dataFile;
     app.data = initial.data;
     resetDrafts();
+    resetAppRules();
     renderAll();
 
     api.onStatus(onStatus);

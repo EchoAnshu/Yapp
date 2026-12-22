@@ -22,7 +22,7 @@ function sanitizeEntry(entry) {
     words: Number.isFinite(entry.words) ? entry.words : countWords(out),
     rw: Number.isFinite(entry.rw) ? entry.rw : countWords(raw),
     secs: Number.isFinite(entry.secs) && entry.secs > 0 ? entry.secs : 0,
-    mode: entry.mode === 'raw' ? 'raw' : 'clean'
+    mode: entry.mode === 'raw' ? 'raw' : entry.mode === 'command' ? 'command' : 'clean'
   };
 }
 

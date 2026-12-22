@@ -1,6 +1,6 @@
 'use strict';
 
-const { app, BrowserWindow, Tray, Menu, nativeImage, ipcMain, shell, safeStorage, screen } = require('electron');
+const { app, BrowserWindow, Tray, Menu, nativeImage, ipcMain, shell, safeStorage, screen, globalShortcut } = require('electron');
 const crypto = require('crypto');
 const fs = require('fs');
 const os = require('os');
@@ -13,12 +13,13 @@ const { cleanText } = require('./cleanup');
 const { analyzeWav, isSilent } = require('./audio');
 const { transcribe } = require('./whisper');
 const { EngineServer } = require('./engine');
-const { transcribeGroq, cleanKey, GROQ_CONSOLE_URL } = require('./cloud');
+const { transcribeGroq, rewriteGroq, cleanKey, GROQ_CONSOLE_URL } = require('./cloud');
+const { resolveStyle, describeApp } = require('./apps');
 const { toLatin, shouldRomanize } = require('./hinglish');
 const { HelperClient } = require('./helper');
 const { Dictation } = require('./dictation');
 const { resolveEngine, resolveHelper, pickModel } = require('./paths');
-const { codesToVks, keyName, validateHoldKeys } = require('./keys');
+const { codesToVks, codesToAccelerator, keyName, validateHoldKeys, validateCommandKeys } = require('./keys');
 const { registerIpc } = require('./ipc');
 const { phaseOverlay, processingOverlay, canceledOverlay, errorOverlay, doneOverlay } = require('./quick');
 
@@ -95,6 +96,8 @@ function run() {
   let overlayState = null;
   let overlayHideTimer = null;
   let quick = null;
+  let commandShortcutAccel = '';
+  let commandShortcutOk = false;
   let quitting = false;
 
   const state = {
@@ -219,22 +222,37 @@ function run() {
     paintOverlay(info);
   }
 
-  function startQuick(autoStop) {
+  function startQuick(autoStop, extra) {
     if (overlayHideTimer) {
       clearTimeout(overlayHideTimer);
       overlayHideTimer = null;
     }
     if (quick) quick.active = false;
-    quick = {
-      active: true,
-      autoStop: autoStop !== false,
-      canceling: false,
-      hiddenMain: false,
-      listeningAt: 0,
-      heardAt: 0,
-      silenceSince: 0
-    };
+    quick = Object.assign(
+      {
+        active: true,
+        autoStop: autoStop !== false,
+        canceling: false,
+        hiddenMain: false,
+        listeningAt: 0,
+        heardAt: 0,
+        silenceSince: 0
+      },
+      extra || {}
+    );
     return quick;
+  }
+
+  function flashErrorOverlay(message) {
+    if (overlayHideTimer) {
+      clearTimeout(overlayHideTimer);
+      overlayHideTimer = null;
+    }
+    paintOverlay(errorOverlay(message));
+    overlayHideTimer = setTimeout(() => {
+      overlayHideTimer = null;
+      hideOverlayWindow();
+    }, OVERLAY_ERROR_MS);
   }
 
   function finishQuick(q, info, hideAfterMs) {
@@ -290,6 +308,7 @@ function run() {
     }
     const info = phaseOverlay(phase, {
       canceling: q.canceling,
+      command: q.mode === 'command',
       elapsedMs: q.listeningAt ? Date.now() - q.listeningAt : 0
     });
     if (info) paintQuick(q, info);
@@ -334,9 +353,13 @@ function run() {
 
   function quickTalkCancel() {
     if (!dictation || !quick || !quick.active) return;
-    if (dictation.phase === 'idle' || dictation.phase === 'stopping') return;
+    if (dictation.phase === 'idle') {
+      finishQuick(quick, canceledOverlay(), OVERLAY_CANCELED_MS);
+      return;
+    }
+    if (dictation.phase === 'stopping') return;
     quick.canceling = true;
-    paintQuick(quick, phaseOverlay('stopping', { canceling: true }));
+    paintQuick(quick, phaseOverlay('stopping', { canceling: true, command: quick.mode === 'command' }));
     dictation.onCancelKey();
   }
 
@@ -351,6 +374,12 @@ function run() {
   function engineReady() {
     if (cloudMode()) return !!store.data.cloudKey;
     return !!(engine.cliPath && modelForLanguage());
+  }
+
+  function commandNotReadyMessage() {
+    if (!engineReady()) return engineNotReadyMessage();
+    if (!store.data.cloudKey) return 'Add your Groq API key in Settings to use command mode.';
+    return '';
   }
 
   function engineNotReadyMessage() {
@@ -381,6 +410,7 @@ function run() {
     const settings = store.data.settings;
     const modelPath = modelForLanguage();
     const cloud = { mode: settings.engine, model: settings.groqModel, hasKey: !!store.data.cloudKey };
+    const appInfo = helper && helper.foreground ? helper.foreground : null;
     return {
       phase: state.phase === 'idle' && busy ? 'processing' : state.phase,
       locked: state.locked,
@@ -389,6 +419,9 @@ function run() {
       hookOk: state.hookOk,
       engineReady: engineReady(),
       cloud,
+      detectedApp: describeApp(appInfo),
+      detectedStyle: resolveStyle(settings, appInfo),
+      commandShortcutOk: SMOKE ? true : commandShortcutOk,
       engine: {
         cliPath: engine.cliPath,
         modelPath,
@@ -408,6 +441,7 @@ function run() {
     return {
       settings,
       chordNames: settings.holdKeys.map(keyName),
+      commandChordNames: settings.commandKeys.map(keyName),
       dictionary: store.data.dictionary,
       snippets: store.data.snippets,
       history: store.data.history,
@@ -458,6 +492,26 @@ function run() {
     helper.setKeys(state.capturingKeys ? [] : codesToVks(store.data.settings.holdKeys));
   }
 
+  function registerCommandShortcut() {
+    const next = codesToAccelerator(store.data.settings.commandKeys);
+    if (commandShortcutAccel && (state.capturingKeys || commandShortcutAccel !== next)) {
+      try { globalShortcut.unregister(commandShortcutAccel); } catch { /* not registered */ }
+      commandShortcutAccel = '';
+    }
+    if (SMOKE || !next || state.capturingKeys) {
+      if (!next) commandShortcutOk = false;
+      return;
+    }
+    if (next === commandShortcutAccel && commandShortcutOk) return;
+    commandShortcutOk = false;
+    try {
+      commandShortcutOk = !!globalShortcut.register(next, () => { void startCommand(); });
+    } catch {
+      commandShortcutOk = false;
+    }
+    if (commandShortcutOk) commandShortcutAccel = next;
+  }
+
   function applyAutoStart(enabled) {
     if (process.platform !== 'win32') return;
     try {
@@ -479,6 +533,7 @@ function run() {
     store.data.settings = next;
     commit();
     if (JSON.stringify(next.holdKeys) !== JSON.stringify(before.holdKeys)) applyKeys();
+    if (JSON.stringify(next.commandKeys) !== JSON.stringify(before.commandKeys)) registerCommandShortcut();
     if (next.micName !== before.micName) warmMic();
     if (next.language !== before.language || next.engine !== before.engine) warmServer();
     if (next.startWithWindows !== before.startWithWindows) applyAutoStart(next.startWithWindows);
@@ -488,10 +543,12 @@ function run() {
     return next;
   }
 
-  function cleanOptions() {
+  function cleanOptions(appInfo) {
     const s = store.data.settings;
+    const style = resolveStyle(s, appInfo || null);
     return {
-      mode: s.cleanup ? 'clean' : 'raw',
+      mode: !s.cleanup || style === 'raw' ? 'raw' : 'clean',
+      style,
       dictionary: store.data.dictionary,
       snippets: store.data.snippets,
       commands: s.commands,
@@ -512,6 +569,70 @@ function run() {
       return words.length ? hint + ' ' + words.join(', ') + '.' : hint;
     }
     return words.length ? words.join(', ') + '.' : '';
+  }
+
+  function helperSelection(timeoutMs) {
+    return new Promise((resolve) => {
+      if (!helper || !helper.alive) {
+        resolve('');
+        return;
+      }
+      let done = false;
+      let timer = null;
+      const onSelection = (text) => finish(text);
+      const finish = (text) => {
+        if (done) return;
+        done = true;
+        if (timer) clearTimeout(timer);
+        helper.removeListener('selection', onSelection);
+        resolve(String(text || ''));
+      };
+      helper.on('selection', onSelection);
+      timer = setTimeout(() => finish(''), timeoutMs || 1800);
+      if (!helper.copySelection()) finish('');
+    });
+  }
+
+  async function startCommand() {
+    if (!dictation || state.pipeline > 0 || dictation.phase !== 'idle') return;
+    const notReady = commandNotReadyMessage();
+    if (notReady) {
+      flashErrorOverlay(notReady);
+      return;
+    }
+    const appInfo = helper && helper.foreground ? helper.foreground : null;
+    const q = startQuick(true, {
+      mode: 'command',
+      command: { source: '', selected: false, app: appInfo }
+    });
+    paintQuick(q, phaseOverlay('starting', { command: true }));
+    hideMainForQuick(q);
+    await new Promise((resolve) => setTimeout(resolve, PASTE_FOCUS_MS + 180));
+    if (quick !== q || !q.active || q.canceling) return;
+
+    let selected = true;
+    let source = '';
+    try {
+      source = await helperSelection();
+    } catch {
+      source = '';
+    }
+    if (quick !== q || !q.active || q.canceling) return;
+    source = String(source || '').replace(/\r/g, '').trim();
+    if (!source) {
+      selected = false;
+      const last = state.last && state.last.entry;
+      source = last ? String(last.out || last.raw || '').trim() : '';
+    }
+    if (!source) {
+      failQuick(q, 'Select some text or dictate something first.');
+      return;
+    }
+    q.command.source = source.slice(0, 12000);
+    q.command.selected = selected;
+    q.command.app = (helper && helper.foreground) || q.command.app;
+    if (!dictation || dictation.phase !== 'idle' || state.pipeline > 0) return;
+    dictation.uiToggle();
   }
 
   async function handleCapture(session, q) {
@@ -542,10 +663,12 @@ function run() {
       return;
     }
     const secs = wav.secs;
+    const command = !!(q && q.mode === 'command');
+    const appInfo = (q && q.command && q.command.app) || (helper && helper.foreground) || null;
 
     state.pipeline += 1;
     syncStatus();
-    if (q) paintQuick(q, processingOverlay(cloudMode()));
+    if (q) paintQuick(q, processingOverlay(cloudMode(), command));
     try {
       const settings = store.data.settings;
       const prompt = buildPrompt();
@@ -594,20 +717,38 @@ function run() {
       }
       if (shouldRomanize(settings.language, raw)) raw = toLatin(raw);
 
-      const cleaned = cleanText(raw, cleanOptions());
-      const text = cleaned.text;
-      if (!text && !cleaned.enter) {
-        if (q) failQuick(q, 'Nothing to paste. Only filler words were heard.');
-        return;
+      let text = '';
+      let enter = false;
+      let mode = 'clean';
+      if (command) {
+        const source = q && q.command ? String(q.command.source || '').trim() : '';
+        if (!source) throw new Error('Nothing to rewrite. Select some text or dictate something first.');
+        const instruction = String(raw).replace(/\s+/g, ' ').trim();
+        if (!instruction) {
+          if (q) failQuick(q, 'No command was heard.');
+          return;
+        }
+        text = await rewriteGroq({ apiKey: await cloudKey(), source, instruction });
+        mode = 'command';
+      } else {
+        const style = resolveStyle(settings, appInfo);
+        const cleaned = cleanText(raw, cleanOptions(appInfo));
+        text = cleaned.text;
+        enter = cleaned.enter;
+        mode = settings.cleanup && style !== 'raw' ? 'clean' : 'raw';
+        if (!text && !enter) {
+          if (q) failQuick(q, 'Nothing to paste. Only filler words were heard.');
+          return;
+        }
       }
 
       const shouldPaste = !!text && settings.autoPaste;
-      if (q && (shouldPaste || cleaned.enter)) await stepAsideForPaste(q);
+      if (q && (shouldPaste || enter)) await stepAsideForPaste(q);
       let copied = false;
       let pasted = false;
       if (text) copied = helper.copy(text);
       if (text && shouldPaste) pasted = helper.paste(text);
-      if (cleaned.enter) helper.enter();
+      if (enter) helper.enter();
 
       const entry = {
         id: Date.now().toString(36) + crypto.randomBytes(3).toString('hex'),
@@ -617,7 +758,7 @@ function run() {
         words: countWords(text),
         rw: countWords(raw),
         secs: Math.round(secs * 10) / 10,
-        mode: settings.cleanup ? 'clean' : 'raw'
+        mode
       };
       store.data.history = addEntry(store.data.history, entry);
       commit();
@@ -731,6 +872,7 @@ function run() {
         maybeAutoStop();
       }
     });
+    helper.on('foreground', () => syncStatus());
     helper.on('mics', (list) => {
       state.mics = list;
       broadcast('mics:changed', list);
@@ -897,10 +1039,18 @@ function run() {
         const valid = validateHoldKeys(codes);
         return { valid: valid.length > 0, codes: valid, names: valid.map(keyName) };
       },
+      checkCommandKeys: (codes) => {
+        const valid = validateCommandKeys(codes);
+        const talk = validateHoldKeys(store.data.settings.holdKeys);
+        const conflict = valid.length > 0 && talk.length > 0 && talk.every((code) => valid.includes(code));
+        return { valid: valid.length > 0 && !conflict, conflict, codes: valid, names: valid.map(keyName) };
+      },
       captureKeys: (active) => {
         state.capturingKeys = !!active;
         applyKeys();
-        return true;
+        registerCommandShortcut();
+        syncStatus();
+        return state.capturingKeys;
       },
       cancelDictation: () => {
         if (quick && quick.active) quickTalkCancel();
@@ -990,6 +1140,7 @@ function run() {
     registerApi();
     createWindow();
     createTray();
+    registerCommandShortcut();
     warmServer();
   });
 
@@ -1006,6 +1157,7 @@ function run() {
   });
 
   app.on('will-quit', () => {
+    try { globalShortcut.unregisterAll(); } catch { /* not ready */ }
     store.flush();
     if (server) server.stop();
     if (helper) helper.stop();

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -14,10 +15,11 @@ namespace Yapp
     //   stdout: READY <0|1>, DOWN, UP, CANCEL, LEVEL <0-1000>, MICS_BEGIN,
     //           MIC <index> <base64 name>, MICS_END, RECSTARTED, RECSTOPPED,
     //           RECERROR <why>, PASTED, PASTEERR <why>, COPIED, COPYERR <why>,
-    //           ERROR <why>
+    //           FOREGROUND <base64 exe\tname\ttitle>, SELECTION <base64 text>,
+    //           SELECTION_EMPTY, ERROR <why>
     //   stdin:  SETKEY <vk,vk>, MICS, RECSTART <base64 path> <device>, RECSTOP,
     //           CANCELARM <0|1>, PASTE <base64 text>, COPY <base64 text>,
-    //           ENTER, TAB, QUIT
+    //           GETSELECTION, ENTER, TAB, QUIT
     //
     // Talk-key downs/ups and Esc are swallowed only when they belong to the
     // configured talk chord while a recording is armed.
@@ -737,6 +739,78 @@ namespace Yapp
         }
     }
 
+    static class ForegroundTracker
+    {
+        [DllImport("user32.dll")]
+        static extern IntPtr GetForegroundWindow();
+        [DllImport("user32.dll")]
+        static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        static extern int GetWindowText(IntPtr hWnd, StringBuilder text, int max);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        static extern int GetWindowTextLength(IntPtr hWnd);
+
+        static int ownPid;
+        static volatile bool running;
+        static Thread thread;
+        static string last = "";
+
+        public static void SetOwnPid(int pid) { ownPid = pid; }
+
+        public static void Start()
+        {
+            if (thread != null) return;
+            running = true;
+            thread = new Thread(Poll);
+            thread.IsBackground = true;
+            thread.Start();
+        }
+
+        public static void Stop() { running = false; }
+
+        static void Poll()
+        {
+            while (running)
+            {
+                try
+                {
+                    IntPtr hwnd = GetForegroundWindow();
+                    if (hwnd != IntPtr.Zero)
+                    {
+                        uint pid;
+                        GetWindowThreadProcessId(hwnd, out pid);
+                        if (pid != 0 && (int)pid != ownPid)
+                        {
+                            string name = "";
+                            try
+                            {
+                                using (Process p = Process.GetProcessById((int)pid)) name = p.ProcessName;
+                            }
+                            catch { }
+                            if (name.Length > 0)
+                            {
+                                int len = GetWindowTextLength(hwnd);
+                                StringBuilder sb = new StringBuilder(Math.Min(Math.Max(len, 0), 300) + 2);
+                                try { GetWindowText(hwnd, sb, sb.Capacity); } catch { }
+                                string title = sb.ToString().Replace("\r", " ").Replace("\n", " ").Trim();
+                                if (title.Length > 200) title = title.Substring(0, 200);
+                                string exe = name + ".exe";
+                                string info = exe + "\t" + name + "\t" + title;
+                                if (info != last)
+                                {
+                                    last = info;
+                                    Emitter.Emit("FOREGROUND " + Convert.ToBase64String(Encoding.UTF8.GetBytes(info)));
+                                }
+                            }
+                        }
+                    }
+                }
+                catch { }
+                Thread.Sleep(180);
+            }
+        }
+    }
+
     static class InputSender
     {
         [StructLayout(LayoutKind.Sequential)]
@@ -762,6 +836,52 @@ namespace Yapp
         const uint KEYEVENTF_KEYUP = 0x0002;
         const ushort VK_CONTROL = 0x11, VK_V = 0x56, VK_RETURN = 0x0D, VK_TAB = 0x09;
         static readonly IntPtr Marker = new IntPtr(0x59415050);
+
+        public static string GetClipboardText()
+        {
+            string result = null;
+            Thread t = new Thread(delegate()
+            {
+                try
+                {
+                    result = Clipboard.ContainsText(TextDataFormat.UnicodeText)
+                        ? Clipboard.GetText(TextDataFormat.UnicodeText)
+                        : "";
+                }
+                catch { result = null; }
+            });
+            t.SetApartmentState(ApartmentState.STA);
+            t.IsBackground = true;
+            t.Start();
+            if (!t.Join(1200)) return null;
+            return result;
+        }
+
+        // Ctrl+C is the only selection API that works across most Windows apps.
+        // Restore the old clipboard when nothing was copied so an empty selection
+        // never turns into unrelated clipboard data.
+        public static string CopySelection()
+        {
+            string before = GetClipboardText();
+            Send(new INPUT[] { Key(VK_CONTROL, false), Key(0x43, false), Key(0x43, true), Key(VK_CONTROL, true) });
+            Thread.Sleep(140);
+            string after = GetClipboardText();
+            if (after == null || after.Length == 0 || after == before)
+            {
+                if (after == null || after != before)
+                {
+                    if (before != null && before.Length > 0) SetClipboard(before);
+                }
+                return null;
+            }
+            if (after.IndexOf('\0') >= 0) after = after.Replace("\0", "");
+            if (after.Trim().Length == 0)
+            {
+                if (before != null && before.Length > 0) SetClipboard(before);
+                return null;
+            }
+            return after;
+        }
 
         public static bool SetClipboard(string text)
         {
@@ -824,8 +944,12 @@ namespace Yapp
             try { Console.OutputEncoding = new UTF8Encoding(false); } catch { }
             try { Console.InputEncoding = new UTF8Encoding(false); } catch { }
 
+            int ownPid = 0;
+            if (args != null && args.Length > 0) int.TryParse(args[0], out ownPid);
+            ForegroundTracker.SetOwnPid(ownPid);
             Emitter.Start();
             KeyboardHook.Start();
+            ForegroundTracker.Start();
             Emitter.Emit("READY " + (KeyboardHook.Available ? "1" : "0"));
 
             Thread warm = new Thread(delegate() { Recorder.Warm(-1); });
@@ -843,6 +967,7 @@ namespace Yapp
             }
             catch { }
 
+            try { ForegroundTracker.Stop(); } catch { }
             try { KeyboardHook.Stop(); } catch { }
             try { Recorder.Shutdown(); } catch { }
             Emitter.Stop();
@@ -908,6 +1033,12 @@ namespace Yapp
                 {
                     string text = DecodeBase64(line.Substring(5));
                     Emitter.Emit(InputSender.SetClipboard(text) ? "COPIED" : "COPYERR clipboard busy");
+                }
+                else if (line == "GETSELECTION")
+                {
+                    string selected = InputSender.CopySelection();
+                    if (selected == null) Emitter.Emit("SELECTION_EMPTY");
+                    else Emitter.Emit("SELECTION " + Convert.ToBase64String(Encoding.UTF8.GetBytes(selected)));
                 }
                 else if (line == "ENTER")
                 {

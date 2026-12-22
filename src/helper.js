@@ -11,6 +11,10 @@ function encode(text) {
   return Buffer.from(String(text == null ? '' : text), 'utf8').toString('base64');
 }
 
+function decode(text) {
+  return Buffer.from(String(text || ''), 'base64').toString('utf8');
+}
+
 class HelperClient extends EventEmitter {
   constructor(exePath) {
     super();
@@ -23,6 +27,7 @@ class HelperClient extends EventEmitter {
     this.backoff = RESTART_MIN_MS;
     this.restartTimer = null;
     this.micBuffer = null;
+    this.foreground = null;
   }
 
   get alive() {
@@ -35,7 +40,7 @@ class HelperClient extends EventEmitter {
 
     let proc;
     try {
-      proc = spawn(this.exePath, [], { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] });
+      proc = spawn(this.exePath, [String(process.pid)], { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] });
     } catch (err) {
       this.emit('unavailable', err.message);
       this.scheduleRestart();
@@ -64,6 +69,7 @@ class HelperClient extends EventEmitter {
       this.proc = null;
       this.ready = false;
       this.hookOk = false;
+      this.foreground = null;
       if (wasReady) this.emit('exit');
       if (!this.stopping) this.scheduleRestart();
     });
@@ -104,6 +110,7 @@ class HelperClient extends EventEmitter {
     this.hookOk = false;
     this.buffer = '';
     this.micBuffer = null;
+    this.foreground = null;
     this.stopping = false;
     this.backoff = RESTART_MIN_MS;
     if (this.restartTimer) {
@@ -160,6 +167,10 @@ class HelperClient extends EventEmitter {
 
   paste(text) {
     return this.send('PASTE ' + encode(text));
+  }
+
+  copySelection() {
+    return this.send('GETSELECTION');
   }
 
   copy(text) {
@@ -229,6 +240,25 @@ class HelperClient extends EventEmitter {
         if (kind !== 'recerror') this.emit('log', cmd + ' ' + rest);
         break;
       }
+      case 'FOREGROUND': {
+        const parts = decode(rest).split('\t');
+        const info = {
+          exe: parts[0] || '',
+          name: parts[1] || '',
+          title: parts.slice(2).join('\t').slice(0, 200)
+        };
+        if (info.exe || info.name) {
+          this.foreground = info;
+          this.emit('foreground', info);
+        }
+        break;
+      }
+      case 'SELECTION':
+        this.emit('selection', decode(rest));
+        break;
+      case 'SELECTION_EMPTY':
+        this.emit('selection', '');
+        break;
       case 'DOWN':
       case 'UP':
       case 'CANCEL':

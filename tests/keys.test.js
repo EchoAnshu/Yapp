@@ -2,7 +2,16 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { codeToVk, isValidHoldKey, keyName, validateHoldKeys, codesToVks, MAX_HOLD_KEYS } = require('../src/keys');
+const {
+  codeToVk,
+  isValidHoldKey,
+  keyName,
+  validateHoldKeys,
+  codesToVks,
+  validateCommandKeys,
+  codesToAccelerator,
+  MAX_HOLD_KEYS
+} = require('../src/keys');
 
 test('maps common keys to virtual-key codes', () => {
   assert.equal(codeToVk('KeyA'), 0x41);
@@ -52,4 +61,27 @@ test('codesToVks converts a chord', () => {
   assert.deepEqual(codesToVks(['ControlLeft', 'AltLeft']), [162, 164]);
   assert.deepEqual(codesToVks(['F13']), [0x7c]);
   assert.deepEqual(codesToVks(['Escape']), []);
+});
+
+test('validateCommandKeys requires a modifier plus one supported key', () => {
+  assert.deepEqual(validateCommandKeys(['KeyM', 'ShiftLeft', 'ControlLeft']), ['ShiftLeft', 'ControlLeft', 'KeyM']);
+  assert.deepEqual(validateCommandKeys(['ControlRight', 'Space']), ['ControlRight', 'Space']);
+  assert.deepEqual(validateCommandKeys(['MetaLeft', 'F24']), ['MetaLeft', 'F24']);
+  assert.deepEqual(validateCommandKeys(['AltLeft', 'Digit0']), ['AltLeft', 'Digit0']);
+  assert.deepEqual(validateCommandKeys(['NumpadEnter', 'ControlLeft']), ['ControlLeft', 'NumpadEnter']);
+  assert.deepEqual(validateCommandKeys(['KeyM']), []);
+  assert.deepEqual(validateCommandKeys(['ControlLeft', 'ShiftLeft']), []);
+  assert.deepEqual(validateCommandKeys(['ControlLeft', 'KeyA', 'KeyB']), []);
+  assert.deepEqual(validateCommandKeys(['ControlLeft', 'Comma']), []);
+  assert.deepEqual(validateCommandKeys(null), []);
+});
+
+test('codesToAccelerator builds canonical Electron accelerators', () => {
+  assert.equal(codesToAccelerator(['KeyM', 'ShiftLeft', 'ControlLeft']), 'Control+Shift+M');
+  assert.equal(codesToAccelerator(['ControlLeft', 'ShiftLeft', 'KeyM']), 'Control+Shift+M');
+  assert.equal(codesToAccelerator(['MetaRight', 'AltRight', 'F5']), 'Alt+Super+F5');
+  assert.equal(codesToAccelerator(['ControlLeft', 'Digit9']), 'Control+9');
+  assert.equal(codesToAccelerator(['ShiftLeft', 'ArrowUp']), 'Shift+Up');
+  assert.equal(codesToAccelerator(['ControlLeft']), '');
+  assert.equal(codesToAccelerator([]), '');
 });

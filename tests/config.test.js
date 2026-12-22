@@ -9,8 +9,10 @@ const {
   sanitizeSettings,
   sanitizeDictionary,
   sanitizeSnippets,
+  sanitizeAppOverrides,
   sanitizeCloudKey,
-  sanitizeData
+  sanitizeData,
+  STYLES
 } = require('../src/config');
 
 test('defaults are sane', () => {
@@ -128,4 +130,53 @@ test('sanitizeData keeps valid history entries', () => {
   assert.equal(data.settings.theme, 'dark');
   assert.equal(data.history.length, 1);
   assert.equal(data.dictionary.length, 1);
+});
+
+test('writing styles include developer and fall back to clean', () => {
+  assert.ok(STYLES.includes('developer'));
+  assert.equal(sanitizeSettings({ style: 'developer' }).style, 'developer');
+  assert.equal(sanitizeSettings({ style: 'raw' }).style, 'raw');
+  assert.equal(sanitizeSettings({ style: 'poetic' }).style, 'clean');
+});
+
+test('app-aware settings are opt-in and sanitized', () => {
+  assert.equal(DEFAULT_SETTINGS.appStyles, false);
+  assert.deepEqual(DEFAULT_SETTINGS.appOverrides, []);
+  assert.equal(sanitizeSettings(null).appStyles, false);
+  assert.equal(sanitizeSettings({ appStyles: true }).appStyles, true);
+  assert.equal(sanitizeSettings({ appStyles: 'yes' }).appStyles, false);
+  const base = sanitizeSettings({ appStyles: true });
+  assert.equal(sanitizeSettings({}, base).appStyles, true);
+  const rules = sanitizeAppOverrides([
+    { app: '  whatsapp.exe ', style: 'chat' },
+    { app: 'WHATSAPP.EXE', style: 'clean' },
+    { app: 'ChatGPT', style: 'nonsense' },
+    { app: '', style: 'email' },
+    null,
+    { app: 'x'.repeat(300), style: 'developer' }
+  ]);
+  assert.equal(rules.length, 2);
+  assert.deepEqual(rules[0], { app: 'WHATSAPP.EXE', style: 'clean' });
+  assert.equal(rules[1].style, 'developer');
+  assert.equal(rules[1].app.length, LIMITS.pairKey);
+  const many = Array.from({ length: 200 }, (_, i) => ({ app: 'app' + i, style: 'chat' }));
+  assert.equal(sanitizeAppOverrides(many).length, LIMITS.appRules);
+});
+
+test('command shortcut defaults to Ctrl+Shift+M and rejects invalid combos', () => {
+  assert.deepEqual(DEFAULT_SETTINGS.commandKeys, ['ControlLeft', 'ShiftLeft', 'KeyM']);
+  assert.deepEqual(sanitizeSettings(null).commandKeys, DEFAULT_SETTINGS.commandKeys);
+  assert.deepEqual(sanitizeSettings({ commandKeys: ['ControlLeft', 'ShiftLeft', 'KeyK'] }).commandKeys, [
+    'ControlLeft',
+    'ShiftLeft',
+    'KeyK'
+  ]);
+  assert.deepEqual(sanitizeSettings({ commandKeys: ['KeyM'] }).commandKeys, DEFAULT_SETTINGS.commandKeys);
+  assert.deepEqual(sanitizeSettings({ commandKeys: ['ControlLeft', 'ShiftLeft'] }).commandKeys, DEFAULT_SETTINGS.commandKeys);
+  assert.deepEqual(sanitizeSettings({ commandKeys: ['ControlLeft', 'KeyA', 'KeyB'] }).commandKeys, DEFAULT_SETTINGS.commandKeys);
+  // A command shortcut must never contain the whole talk chord.
+  const base = sanitizeSettings({ holdKeys: ['ControlLeft', 'ShiftLeft'] });
+  assert.deepEqual(base.commandKeys, []);
+  const restored = sanitizeSettings({ holdKeys: ['ControlLeft', 'AltLeft'] }, base);
+  assert.deepEqual(restored.commandKeys, DEFAULT_SETTINGS.commandKeys);
 });

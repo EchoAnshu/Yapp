@@ -1,29 +1,23 @@
 # Roadmap
 
-## 0.4.3 - current
+## 0.5.0 - current
 
-- Quick dictation popup: click the talk pad to start hands-free listening with an always-on-top, non-activating floating bar (live levels, timer, Stop/Cancel); Yapp steps aside, then pastes the cleaned text into the app that has focus
-- Start with Windows: opt-in Settings -> System toggle and tray checkbox; signs in quietly to the tray (`--autostart`)
-- Code-signing pipeline: `dist:signed` (PFX or installed EV/HSM certificate) and `dist:azure` (Azure Trusted Signing), both with forced signing, plus `verify:sign` and `docs/SIGNING.md`; default `dist` stays unsigned
-- Windows packaging via electron-builder: per-user NSIS installer and portable exe, bundling `yapp-helper.exe`, whisper-cli/whisper-server and both models; unsigned for now (SmartScreen warns)
-- Hold-to-talk and hands-free dictation with rebindable talk keys
-- Local whisper.cpp transcription, multi-threaded, language selection
-- Persistent warm whisper-server for fast per-dictation decoding, with CLI fallback
-- Optional Groq cloud engine (`whisper-large-v3` / `whisper-large-v3-turbo`) with encrypted API key storage for accurate Hindi/Hinglish
-- Hinglish (Hindi + English in Roman letters): explicit Roman-script prompt and Devanagari-to-Latin fallback; Groq recommended, multilingual local model supported
-- Spoken-language quick selector on Studio
-- Rule-based clean-up: fillers, stutters, backtracks, "scratch that", spoken punctuation, capitalization
-- Dictionary (also used as whisper prompt) and snippets with live preview
-- Searchable history with stats, copy and delete
-- Settings, themes, tray icon, single instance, atomic data store
-- Unit tests, smoke test, native helper build script
+- Writing styles: Clean, Email, Chat, Notes, AI prompt, Developer and Raw, applied locally after clean-up, dictionary and snippets; style controls are disabled when clean-up is off
+- App-aware styles: local foreground process/title detection in the helper, built-in profiles for AI chats, editors/terminals, mail, chat and notes, a Settings toggle, detected-app hint and per-app override rules (up to 50); rules win over automatic matching, manual style is the fallback
+- AI command mode: separate global shortcut (`Left Ctrl + Left Shift + M` by default), selection capture with last-dictation fallback, Groq `llama-3.3-70b-versatile` rewrite, Command/Rewriting overlay wording and a command-mode history badge
+- Command shortcut capture and validation: modifier plus one supported key, refusal of chords containing the whole talk chord, registration failure warning, and suspension while shortcut capture is active
+- Phase 2 voice intelligence: smart numbered lists from English and Hinglish spoken sequences (with Settings toggle), extended local backtracking (Hinglish cues, "change X to Y", more scratch phrases) and deterministic edits (delete last word/sentence, undo that, start bullet list)
+- Hinglish output choice: English meaning (default) or Roman Hinglish
+- Quick and hands-free auto-stop after 1.8 s of silence following speech, plus paste focus, overlay step-aside and copied-fallback improvements
+- Existing 0.4.x baseline: quick dictation popup, Start with Windows, bring-your-own-certificate signing pipeline and Windows packaging, hold-to-talk/hands-free, local whisper.cpp with warm server, optional Groq transcription with encrypted key storage, dictionary and snippets, searchable history, settings/themes/tray, tests and smoke test
 
 ## Next
 
 - **Sign and publish releases with a real certificate** - the pipeline is ready (`npm run dist:signed` with a PFX or certificate-store EV/HSM cert, or `npm run dist:azure` for Azure Trusted Signing; see `docs/SIGNING.md`), but no certificate or Azure Trusted Signing account is configured yet, so current installers are unsigned and SmartScreen warns.
 - **Model manager** - show installed models and offer `base.en` / `small.en` / multilingual `small` / others from the Settings tab instead of `npm run setup`.
 - **Hinglish polish (local)** - improve schwa handling and add common loanword spellings to the transliterator; optionally learn corrections from the dictionary. Groq covers accuracy until a bigger local model is practical on CPU.
-- **Groq key check** - a "Test key" button that sends a tiny built-in clip so people know the key works before dictating.
+- **Groq key check** - a "Test key" button that sends a tiny built-in clip or text rewrite so people know the key works before dictating.
+- **Command-mode polish** - preview before pasting, saved custom instructions, and a one-step undo for the last rewrite.
 - **Sound cues** - short start/stop ticks, with a mute setting.
 - **Streaming preview** - show partial text while the keys are held, then finalize on release.
 - **App-aware paste** - send `Ctrl+Shift+V` in terminals and other apps that do not accept `Ctrl+V`.
@@ -33,7 +27,7 @@
 ## Later
 
 - Voice activity detection (VAD) so long hands-free sessions cut cleanly at pauses
-- Per-app profiles (different dictionaries or post-processing)
+- Deeper per-app profiles (per-app dictionaries or formatting beyond style mapping)
 - Linux and macOS helpers (ways of switching input devices and pasting)
 - Accessibility pass: live-region announcements for dictation state and results, reduced-motion support for the pad animation, and a focus-order audit of the Words and Settings tables
 - Optional line-level history editing and re-cleaning with the current settings
