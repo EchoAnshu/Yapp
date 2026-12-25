@@ -114,10 +114,20 @@ button:disabled {
 }
 
 .logo {
-  font-size: 27px;
-  font-weight: 700;
-  line-height: 1;
-  letter-spacing: -1.4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  background: var(--text);
+  color: var(--bg);
+}
+
+.logo-mark {
+  display: block;
+  width: 100%;
+  height: 100%;
 }
 
 .brand p {
@@ -1340,10 +1350,15 @@ kbd {
 }
 
 .about-logo {
-  font-size: 30px;
-  font-weight: 700;
-  letter-spacing: -1.5px;
-  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 13px;
+  background: var(--text);
+  color: var(--bg);
+  margin: 0 auto 6px;
 }
 
 .about-tag {

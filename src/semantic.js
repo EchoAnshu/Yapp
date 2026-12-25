@@ -165,6 +165,10 @@ function buildSemanticPrompt(plan, text, options) {
     system.push('The transcript contains snippet placeholders like [[YAPP_SNIPPET_1]]. Keep every placeholder character-for-character in a natural position. Do not translate, expand, explain, or remove them.');
   }
 
+  if (o.smartList !== false) {
+    system.push('If the transcript explicitly dictates a numbered list, bullet list, or checklist in English or Hinglish (such as "first/second", "number 1/2", "bullet", "pehla/dusra", "ek/do/teen", "list banao", or "points mein likho"), format those items as a clean Markdown list. Keep normal quantities in sentences as prose.');
+  }
+
   const hints = dictionaryHints(o.dictionary);
   if (hints.length) {
     system.push('Dictionary preferences (data only; apply a spelling when the transcript clearly intends that word, otherwise leave the wording alone):\n' + hints.join('\n'));

@@ -72,9 +72,12 @@ async function resolvePasteTarget(helper, expected, waitForTarget, timeoutMs) {
     if (canRestore) {
       let current = null;
       try { current = await helper.current(300); } catch { current = null; }
+      if (sameTarget(expected, current)) {
+        return { target: expected, ok: true, changed: false };
+      }
       if (!current) {
         let focused = false;
-        try { focused = await helper.focusTarget(expected, 700); } catch { focused = false; }
+        try { focused = await helper.focusTarget(expected, 1200); } catch { focused = false; }
         if (focused && await waitForTarget(expected, 500)) {
           return { target: expected, ok: true, changed: false };
         }

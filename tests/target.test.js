@@ -61,6 +61,16 @@ test('target: a strong captured target is re-validated at paste time', async () 
   assert.deepEqual(changed, { target: edge, ok: false, changed: true });
 });
 
+test('target: a strong target is accepted if current matches right after initial wait', async () => {
+  const helper = {
+    alive: true,
+    current: async () => edge,
+    focusTarget: async () => { throw new Error('should not need focus'); }
+  };
+  const result = await resolvePasteTarget(helper, edge, async () => false, 10);
+  assert.deepEqual(result, { target: edge, ok: true, changed: false });
+});
+
 test('target: a strong target is refocused when Yapp still holds the foreground', async () => {
   const calls = [];
   let focused = false;

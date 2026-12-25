@@ -109,6 +109,21 @@ test('smart lists support explicit leads, bullets, checklists and Hinglish marke
   assert.equal(cleanText('List banao: pehla ek banana, dusra do apple, teesra teen guava').text, '1. Banana\n2. Apple\n3. Guava');
   assert.equal(cleanText('1. Existing item\n2. Second item').text, '1. Existing item\n2. Second item');
   assert.equal(cleanText('two apples and three oranges are enough').text, 'Two apples and three oranges are enough');
+  assert.equal(cleanText('Make a list: milk, eggs, and bread').text, '1. Milk\n2. Eggs\n3. Bread');
+  assert.equal(cleanText('List banao: doodh, ande, aur bread').text, '1. Doodh\n2. Ande\n3. Bread');
+  assert.equal(cleanText('Bullet list banao: assignment karna, gym jana, code push karna').text, '- Assignment karna\n- Gym jana\n- Code push karna');
+  assert.equal(cleanText('Points mein likho: pehla ek report bhejna, doosra call karna, tisra sleep karna').text, '- Report bhejna\n- Call karna\n- Sleep karna');
+  assert.equal(cleanText('number 1 buy milk number 2 finish report').text, '1. Buy milk\n2. Finish report');
+  assert.equal(cleanText('bullet milk bullet eggs').text, '- Milk\n- Eggs');
+  assert.equal(cleanText('bullet point deploy app bullet point notify team').text, '- Deploy app\n- Notify team');
+  assert.equal(cleanText('sabse pehle pani piyo, uske baad workout karo, phir breakfast, aakhir mein coding').text, 'Sabse pehle pani piyo, uske baad workout karo, phir breakfast, aakhir mein coding');
+  assert.equal(cleanText('pahla chai doosra toast tisra office').text, '1. Chai\n2. Toast\n3. Office');
+  assert.equal(cleanText('firstly plan, secondly build, thirdly test').text, '1. Plan\n2. Build\n3. Test');
+  assert.equal(cleanText('ek chai do coffee teen juice').text, '1. Chai\n2. Coffee\n3. Juice');
+  assert.equal(cleanText('point one install deps point two run tests').text, '1. Install deps\n2. Run tests');
+  assert.equal(cleanText('ek list banao: pehla chai, dusra coffee, teesra biscuit').text, '1. Chai\n2. Coffee\n3. Biscuit');
+  assert.equal(cleanText('bullet point one deploy app bullet point two test app').text, '- Deploy app\n- Test app');
+  assert.equal(cleanText('I have one pen and two books').text, 'I have one pen and two books');
 });
 
 test('ordinary negation is preserved while backtracking corrections still apply', () => {

@@ -1056,7 +1056,7 @@ function run() {
             try {
               const pre = extractTrailingEnter(raw);
               const protectedInput = protectSnippets(pre.text, store.data.snippets);
-              const prompts = buildSemanticPrompt(plan, protectedInput.text, { dictionary: store.data.dictionary });
+              const prompts = buildSemanticPrompt(plan, protectedInput.text, { dictionary: store.data.dictionary, smartList: settings.smartList });
               const rewritten = await writeGroq({
                 apiKey: await cloudKey(),
                 system: prompts.system,

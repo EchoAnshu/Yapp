@@ -767,6 +767,10 @@ namespace Yapp
         static extern bool SetForegroundWindow(IntPtr hWnd);
         [DllImport("user32.dll")]
         static extern void SwitchToThisWindow(IntPtr hWnd, bool fAltTab);
+        [DllImport("user32.dll")]
+        static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, bool fAttach);
+        [DllImport("kernel32.dll")]
+        static extern uint GetCurrentThreadId();
 
         public class TargetInfo
         {
@@ -894,18 +898,38 @@ namespace Yapp
                 GetWindowThreadProcessId(target.Hwnd, out pid);
                 if (pid == 0 || (int)pid == ownPid || (target.Pid > 0 && (int)pid != target.Pid)) return false;
                 if (IsIconic(target.Hwnd)) ShowWindow(target.Hwnd, 9);
-                SwitchToThisWindow(target.Hwnd, true);
-                int deadline = Environment.TickCount + Math.Max(60, timeoutMs);
-                while (Environment.TickCount < deadline)
+                IntPtr fg = GetForegroundWindow();
+                uint dummy;
+                uint fgTid = fg != IntPtr.Zero ? GetWindowThreadProcessId(fg, out dummy) : 0;
+                uint targetTid = GetWindowThreadProcessId(target.Hwnd, out dummy);
+                uint curTid = GetCurrentThreadId();
+                bool attachedFg = false;
+                bool attachedTarget = false;
+                try
+                {
+                    if (fgTid != 0 && fgTid != curTid) attachedFg = AttachThreadInput(curTid, fgTid, true);
+                    if (targetTid != 0 && targetTid != curTid && targetTid != fgTid) attachedTarget = AttachThreadInput(curTid, targetTid, true);
+                    BringWindowToTop(target.Hwnd);
+                    SetForegroundWindow(target.Hwnd);
+                }
+                finally
+                {
+                    if (attachedTarget) AttachThreadInput(curTid, targetTid, false);
+                    if (attachedFg) AttachThreadInput(curTid, fgTid, false);
+                }
+                int start = Environment.TickCount;
+                int limit = Math.Max(60, timeoutMs);
+                while (unchecked(Environment.TickCount - start) < limit)
                 {
                     if (GetForegroundWindow() == target.Hwnd) return true;
                     Thread.Sleep(20);
                 }
+                SwitchToThisWindow(target.Hwnd, true);
                 ShowWindow(target.Hwnd, 5);
                 BringWindowToTop(target.Hwnd);
                 SetForegroundWindow(target.Hwnd);
-                deadline = Environment.TickCount + 250;
-                while (Environment.TickCount < deadline)
+                start = Environment.TickCount;
+                while (unchecked(Environment.TickCount - start) < 250)
                 {
                     if (GetForegroundWindow() == target.Hwnd) return true;
                     Thread.Sleep(20);
@@ -956,7 +980,7 @@ namespace Yapp
             try { return GetClipboardSequenceNumber(); } catch { return 0; }
         }
 
-        static void OnSta(Action action)
+        static void OnSta(Action action, int timeoutMs)
         {
             Thread t = new Thread(delegate()
             {
@@ -965,12 +989,12 @@ namespace Yapp
             t.SetApartmentState(ApartmentState.STA);
             t.IsBackground = true;
             t.Start();
-            t.Join(2500);
+            t.Join(timeoutMs);
         }
 
         // Keeps every available clipboard format so text pasting can put back
         // images, files and rich text too, not just plain text.
-        public static ClipboardSnapshot Capture()
+        public static ClipboardSnapshot Capture(int timeoutMs)
         {
             ClipboardSnapshot snap = new ClipboardSnapshot();
             OnSta(delegate()
@@ -1007,8 +1031,13 @@ namespace Yapp
                     snap.empty = false;
                     snap.data = null;
                 }
-            });
+            }, timeoutMs);
             return snap;
+        }
+
+        public static ClipboardSnapshot Capture()
+        {
+            return Capture(1200);
         }
 
         // Restore only while the clipboard still holds the text Yapp put there
@@ -1017,7 +1046,7 @@ namespace Yapp
         public bool RestoreIfText(string expected, uint expectedSequence)
         {
             if (!valid) return false;
-            for (int attempt = 0; attempt < 4; attempt++)
+            for (int attempt = 0; attempt < 3; attempt++)
             {
                 bool restored = false;
                 bool matched = false;
@@ -1036,7 +1065,7 @@ namespace Yapp
                         restored = true;
                     }
                     catch { restored = false; }
-                });
+                }, 700);
                 if (restored) return true;
                 if (!matched) return false;
                 Thread.Sleep(45);
@@ -1133,11 +1162,19 @@ namespace Yapp
 
         [DllImport("user32.dll", SetLastError = true)]
         static extern uint SendInput(uint nInputs, INPUT[] pInputs, int cbSize);
+        [DllImport("user32.dll")]
+        static extern uint MapVirtualKey(uint uCode, uint uMapType);
+        [DllImport("user32.dll")]
+        static extern short GetAsyncKeyState(int vKey);
 
         const uint INPUT_KEYBOARD = 1;
         const uint KEYEVENTF_KEYUP = 0x0002;
-        const ushort VK_CONTROL = 0x11, VK_SHIFT = 0x10, VK_V = 0x56, VK_Z = 0x5A, VK_RETURN = 0x0D, VK_TAB = 0x09;
+        const ushort VK_CONTROL = 0x11, VK_SHIFT = 0x10, VK_MENU = 0x12;
+        const ushort VK_LSHIFT = 0xA0, VK_RSHIFT = 0xA1, VK_LWIN = 0x5B, VK_RWIN = 0x5C;
+        const ushort VK_LMENU = 0xA4, VK_RMENU = 0xA5;
+        const ushort VK_V = 0x56, VK_Z = 0x5A, VK_RETURN = 0x0D, VK_TAB = 0x09;
         static readonly IntPtr Marker = new IntPtr(0x59415050);
+        static int pasteGeneration;
 
         public static string GetClipboardText()
         {
@@ -1190,7 +1227,7 @@ namespace Yapp
         public static bool SetClipboard(string text)
         {
             bool ok = false;
-            for (int attempt = 0; attempt < 8 && !ok; attempt++)
+            for (int attempt = 0; attempt < 6 && !ok; attempt++)
             {
                 Exception error = null;
                 Thread t = new Thread(delegate()
@@ -1201,7 +1238,7 @@ namespace Yapp
                 t.SetApartmentState(ApartmentState.STA);
                 t.IsBackground = true;
                 t.Start();
-                bool finished = t.Join(1500);
+                bool finished = t.Join(800);
                 if (finished && error == null) ok = true;
                 else Thread.Sleep(35);
             }
@@ -1213,16 +1250,36 @@ namespace Yapp
             INPUT input = new INPUT();
             input.type = INPUT_KEYBOARD;
             input.u.ki.wVk = vk;
-            input.u.ki.wScan = 0;
+            input.u.ki.wScan = (ushort)MapVirtualKey(vk, 0);
             input.u.ki.dwFlags = up ? KEYEVENTF_KEYUP : 0;
             input.u.ki.time = 0;
             input.u.ki.dwExtraInfo = Marker;
             return input;
         }
 
-        static void Send(INPUT[] inputs)
+        static bool IsDown(ushort vk)
         {
-            SendInput((uint)inputs.Length, inputs, Marshal.SizeOf(typeof(INPUT)));
+            return (GetAsyncKeyState(vk) & 0x8000) != 0;
+        }
+
+        static bool Send(INPUT[] inputs)
+        {
+            if (inputs == null || inputs.Length == 0) return false;
+            uint sent = SendInput((uint)inputs.Length, inputs, Marshal.SizeOf(typeof(INPUT)));
+            return sent == (uint)inputs.Length;
+        }
+
+        static void ReleaseConflictingModifiers(bool keepShift)
+        {
+            List<INPUT> ups = new List<INPUT>();
+            ushort[] mods = keepShift
+                ? new ushort[] { VK_MENU, VK_LMENU, VK_RMENU, VK_LWIN, VK_RWIN }
+                : new ushort[] { VK_SHIFT, VK_LSHIFT, VK_RSHIFT, VK_MENU, VK_LMENU, VK_RMENU, VK_LWIN, VK_RWIN };
+            for (int i = 0; i < mods.Length; i++)
+            {
+                if (IsDown(mods[i])) ups.Add(Key(mods[i], true));
+            }
+            if (ups.Count > 0) Send(ups.ToArray());
         }
 
         public static void Tap(ushort vk)
@@ -1230,25 +1287,56 @@ namespace Yapp
             Send(new INPUT[] { Key(vk, false), Key(vk, true) });
         }
 
-        public static bool Paste(string text, bool shiftV)
+        public static bool Paste(string text, bool shiftV, out string error)
         {
-            ClipboardSnapshot snapshot = ClipboardSnapshot.Capture();
-            if (!SetClipboard(text)) return false;
+            error = null;
+            int myGen = Interlocked.Increment(ref pasteGeneration);
+            ClipboardSnapshot snapshot = ClipboardSnapshot.Capture(500);
+            if (!SetClipboard(text))
+            {
+                error = "clipboard busy";
+                return false;
+            }
             uint yappSequence = ClipboardSnapshot.Sequence();
-            Thread.Sleep(45);
+            Thread.Sleep(60);
+            ReleaseConflictingModifiers(shiftV);
+            bool sent;
             if (shiftV)
             {
-                Send(new INPUT[] {
-                    Key(VK_CONTROL, false), Key(VK_SHIFT, false), Key(VK_V, false),
-                    Key(VK_V, true), Key(VK_SHIFT, true), Key(VK_CONTROL, true)
-                });
+                sent = Send(new INPUT[] { Key(VK_CONTROL, false), Key(VK_SHIFT, false) });
+                Thread.Sleep(12);
+                sent = Send(new INPUT[] { Key(VK_V, false) }) && sent;
+                Thread.Sleep(12);
+                sent = Send(new INPUT[] { Key(VK_V, true) }) && sent;
+                Thread.Sleep(12);
+                sent = Send(new INPUT[] { Key(VK_SHIFT, true), Key(VK_CONTROL, true) }) && sent;
             }
             else
             {
-                Send(new INPUT[] { Key(VK_CONTROL, false), Key(VK_V, false), Key(VK_V, true), Key(VK_CONTROL, true) });
+                sent = Send(new INPUT[] { Key(VK_CONTROL, false) });
+                Thread.Sleep(12);
+                sent = Send(new INPUT[] { Key(VK_V, false) }) && sent;
+                Thread.Sleep(12);
+                sent = Send(new INPUT[] { Key(VK_V, true) }) && sent;
+                Thread.Sleep(12);
+                sent = Send(new INPUT[] { Key(VK_CONTROL, true) }) && sent;
             }
-            Thread.Sleep(300);
-            snapshot.RestoreIfText(text, yappSequence);
+            if (!sent)
+            {
+                int winErr = Marshal.GetLastWin32Error();
+                error = winErr != 0 ? "SendInput failed (" + winErr + ")" : "SendInput blocked";
+                return false;
+            }
+            // Restore the previous clipboard asynchronously after the target app has
+            // read the pasted text so pasteAndWait never times out during restore.
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                Thread.Sleep(450);
+                if (Thread.VolatileRead(ref pasteGeneration) == myGen)
+                {
+                    snapshot.RestoreIfText(text, yappSequence);
+                }
+            });
             return true;
         }
 
@@ -1398,9 +1486,11 @@ namespace Yapp
                     }
                     string text = DecodeBase64(rest);
                     bool pasted = false;
-                    try { pasted = InputSender.Paste(text, shiftV); } catch { pasted = false; }
-                    if (id != null) Emitter.Emit(pasted ? "PASTED " + id : "PASTEERR " + id + " clipboard busy");
-                    else Emitter.Emit(pasted ? "PASTED" : "PASTEERR clipboard busy");
+                    string pasteErr = null;
+                    try { pasted = InputSender.Paste(text, shiftV, out pasteErr); } catch (Exception ex) { pasted = false; pasteErr = ex.Message; }
+                    if (string.IsNullOrEmpty(pasteErr)) pasteErr = "clipboard busy";
+                    if (id != null) Emitter.Emit(pasted ? "PASTED " + id : "PASTEERR " + id + " " + pasteErr);
+                    else Emitter.Emit(pasted ? "PASTED" : "PASTEERR " + pasteErr);
                 }
                 else if (line.StartsWith("COPY "))
                 {

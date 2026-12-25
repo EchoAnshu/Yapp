@@ -297,36 +297,66 @@ function applyEdits(text, edits) {
 
 const NUM_WORDS = {
   one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10,
-  first: 1, second: 2, third: 3, fourth: 4, fifth: 5, sixth: 6, seventh: 7, eighth: 8, ninth: 9, tenth: 10,
-  ek: 1, do: 2, teen: 3, char: 4, paanch: 5, panch: 6, chhe: 6, saat: 7, aath: 8, nau: 9, das: 10,
-  pehla: 1, pehli: 1, dusra: 2, dusri: 2, teesra: 3, teesri: 3, chautha: 4, chauthi: 4, paanchva: 5, chhatha: 6, saatva: 7, aathva: 8, nauva: 9, dasva: 10
+  first: 1, firstly: 1, second: 2, secondly: 2, third: 3, thirdly: 3, fourth: 4, fourthly: 4,
+  fifth: 5, fifthly: 5, sixth: 6, seventh: 7, eighth: 8, ninth: 9, tenth: 10,
+  ek: 1, do: 2, teen: 3, char: 4, chaar: 4, paanch: 5, panch: 5, chhe: 6, che: 6,
+  saat: 7, sat: 7, aath: 8, ath: 8, nau: 9, das: 10,
+  pehla: 1, pehli: 1, pahla: 1, pahli: 1,
+  dusra: 2, dusri: 2, dusre: 2, doosra: 2, doosri: 2, doosre: 2,
+  teesra: 3, teesri: 3, teesre: 3, tisra: 3, tisri: 3, tisre: 3,
+  chautha: 4, chauthi: 4, chotha: 4, chothi: 4,
+  paanchva: 5, paanchwa: 5, paanchvi: 5, panchva: 5, panchwa: 5, panchvi: 5,
+  chhatha: 6, chhathi: 6, chhata: 6, chhatta: 6,
+  saatva: 7, saatwa: 7, satva: 7, satwa: 7,
+  aathva: 8, aathwa: 8, athva: 8, athwa: 8,
+  nauva: 9, nauwa: 9, nava: 9, nawa: 9,
+  dasva: 10, daswa: 10, dasvi: 10, daswi: 10
 };
+
+const NUM_WORD_PATTERN = Object.keys(NUM_WORDS).join('|');
+const PREFIXED_MARKER = '(?:number|step|point|item)\\s+(?:\\d+|' + NUM_WORD_PATTERN + ')';
+const BULLET_MARKER = '(?:next\\s+)?bullet(?:\\s+point)?';
+const CONNECTOR_MARKER = 'next\\s+(?:point|item|step)|first\\s+of\\s+all|after\\s+that|sabse\\s+(?:peh|pah)le|(?:us|is)ke\\s+baad|aakhir\\s+(?:mein|me)|last\\s+(?:mein|me)|(?:peh|pah)le|next|then|lastly|finally|phir|fir|agla|agli|agle|aakhri';
+const LIST_MARKER_RE = new RegExp(
+  '(?:^|[\\s,;.]\\s*)(' +
+    '\\d+[.):]' +
+    '|' + PREFIXED_MARKER + '\\b' +
+    '|' + BULLET_MARKER + '\\b' +
+    '|(?:' + NUM_WORD_PATTERN + ')\\b' +
+    '|(?:' + CONNECTOR_MARKER + ')\\b' +
+  ')[\\s,:.)-]*',
+  'gi'
+);
+const STRONG_TWO_ITEM_MARKER = /^(?:\d+[.):]|(?:number|step|point|item)\s+|(?:next\s+)?bullet(?:\s+point)?$)/i;
 
 function stripListMarker(segment) {
   const s = String(segment || '').trim();
   const bullet = /^[-*•]\s+(?:\[[ xX]\]\s+)?/.exec(s);
   if (bullet) return s.slice(bullet[0].length).trim();
-  const numbered = /^\d+[.)]\s+/.exec(s);
+  const numbered = /^\d+[.):]\s+/.exec(s);
   if (numbered) return s.slice(numbered[0].length).trim();
-  let rest = s.replace(/^(?:number|step)\s+\d+\b[\s,:-]*/i, '');
-  rest = rest.replace(/^(?:one|two|three|four|five|six|seven|eight|nine|ten|first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|ek|do|teen|char|paanch|panch|chhe|saat|aath|nau|das|pehla|pehli|dusra|dusri|teesra|teesri|chautha|chauthi|paanchva|chhatha|saatva|aathva|nauva|dasva)\b[\s,:.)-]*/i, '');
-  rest = rest.replace(/^(?:next|then|after that|uske baad|phir|aakhir mein|finally|sabse pehle|pehle)\b[\s,:-]*/i, '');
+  let rest = s.replace(new RegExp('^(?:number|step|point|item)\\s+(?:\\d+|' + NUM_WORD_PATTERN + ')\\b[\\s,:.)-]*', 'i'), '');
+  rest = rest.replace(/^(?:next\s+)?bullet(?:\s+point)?\b[\s,:.)-]*/i, '');
+  rest = rest.replace(new RegExp('^(?:' + NUM_WORD_PATTERN + ')\\b[\\s,:.)-]*', 'i'), '');
+  rest = rest.replace(new RegExp('^(?:' + CONNECTOR_MARKER + ')\\b[\\s,:.)-]*', 'i'), '');
   return rest.trim();
 }
 
 function listFormatFromLead(lead) {
   const l = String(lead || '').toLowerCase();
-  if (/\b(?:check\s*list|checklist|to[\s-]?do|task list)\b/.test(l)) return 'checklist';
-  if (/\b(?:bullet(?:ed|s)?|bullet\s+points?)\b/.test(l) || /^start\s+bullets?\b/.test(l)) return 'bullets';
+  if (/\b(?:check\s*list|checklist|to[\s-]?do|task\s+list)\b/.test(l)) return 'checklist';
+  if (/\b(?:bullet(?:ed|s)?|bullet\s+points?|dot\s+points?|point[\s-]?wise)\b/.test(l) || /^(?:start\s+)?bullets?\b/.test(l) || /\bpoints\s+(?:mein|me)\b/.test(l)) return 'bullets';
+  if (/\bpoints\b/.test(l) && !/\b(?:numbered|number)\b/.test(l)) return 'bullets';
   return 'numbered';
 }
 
 function isListLead(lead) {
   const l = String(lead || '').trim().replace(/[.!?:,\-]+$/g, '').trim().toLowerCase();
   if (!l) return true;
-  if (/^(?:(?:here(?:'s| is)?|this is)\s+)?(?:(?:my|the|a|ek)\s+)?(?:list|todo|to[\s-]?do|tasks?|steps?|checklist|bullets?)\b/.test(l)) return true;
-  if (/^(?:please\s+)?(?:make|create|write|give(?:\s+me)?|prepare|start)\b[\s\S]*\b(?:list|checklist|bullets?|bullet\s+points?|tasks?|steps?|todo|to[\s-]?do)\b/.test(l)) return true;
-  if (/^(?:(?:ek|please)\s+)?(?:list|checklist)\s+(?:banao|bana\s*do|bana|likho|likh\s*do)\b/.test(l)) return true;
+  if (/^(?:(?:here(?:'s| is)?|this is)\s+)?(?:(?:my|the|a|an|ek|ye|yeh)\s+)?(?:(?:numbered|number|bullet(?:ed)?|shopping|grocery|daily|quick|task|to[\s-]?do|todo)\s+)?(?:list|to[\s-]?do|todo|tasks?|steps?|checklist|check\s+list|bullets?|bullet\s+points?|points?)\b/.test(l)) return true;
+  if (/^(?:please\s+)?(?:make|create|write|give(?:\s+me)?|prepare|start|add)\b[\s\S]*\b(?:list|checklist|check\s+list|bullets?|bullet\s+points?|points?|tasks?|steps?|to[\s-]?do|todo)\b/.test(l)) return true;
+  if (/^(?:(?:ek|please|mujhe|ye|yeh)\s+)*(?:(?:numbered|number|bullet(?:ed)?|shopping|grocery|daily|task|to[\s-]?do|todo)\s+)?(?:list|checklist|bullets?|bullet\s+points?|points?)(?:\s+(?:banao|bana\s*do|bana|likho|likh\s*do|likh|de\s*do|dedo|mein\s+likho|me\s+likho|mein|me))?\s*$/.test(l)) return true;
+  if (/^point[\s-]?wise(?:\s+likho|\s+banao)?$/.test(l)) return true;
   return false;
 }
 
@@ -338,7 +368,36 @@ function detectListFormat(text) {
     if (lines.every((line) => /^[-*•]\s+/.test(line))) return 'bullets';
     if (lines.every((line) => /^\d+[.)]\s+/.test(line))) return 'numbered';
   }
-  return listFormatFromLead(s.slice(0, 100));
+  return listFormatFromLead(s.slice(0, 120));
+}
+
+function parseLeadDelimitedItems(text) {
+  const s = String(text || '').trim();
+  const sep = /^([^:\n]{2,80}?)\s*:\s*([\s\S]+)$/.exec(s);
+  if (!sep) return [];
+  const lead = sep[1].trim();
+  if (!lead || !isListLead(lead)) return [];
+  const body = sep[2].trim().replace(/[.!?;]+$/g, '');
+  if (!body || !/[,;]/.test(body)) return [];
+  const rawParts = body.split(/\s*[,;]\s*/).map((part) => part.trim()).filter(Boolean);
+  if (rawParts.length < 2) return [];
+  const items = [];
+  for (let i = 0; i < rawParts.length; i++) {
+    let part = rawParts[i];
+    if (i === rawParts.length - 1) part = part.replace(/^(?:and|aur)\s+/i, '');
+    const trailingConj = /^(.*?)\s+(?:and|aur)\s+(\S.*)$/i.exec(part);
+    if (i === rawParts.length - 1 && trailingConj && rawParts.length >= 2) {
+      const a = stripListMarker(trailingConj[1]).replace(/[;,.]+$/g, '').trim();
+      const b = stripListMarker(trailingConj[2]).replace(/[;,.]+$/g, '').trim();
+      if (a && b && a.split(/\s+/).length <= 8 && b.split(/\s+/).length <= 8) {
+        items.push(a, b);
+        continue;
+      }
+    }
+    const cleaned = stripListMarker(part).replace(/[;,.]+$/g, '').trim();
+    if (cleaned) items.push(cleaned);
+  }
+  return items.length >= 2 ? items : [];
 }
 
 function parseListItems(text) {
@@ -348,37 +407,53 @@ function parseListItems(text) {
   if (byLines.length >= 2 && byLines.every((line) => /^(?:[-*•]\s+(?:\[[ xX]\]\s+)?|\d+[.)]\s+)/.test(line))) {
     return byLines.map(stripListMarker).filter(Boolean);
   }
-  const marker = '(?:\\d+[.)]|(?:one|two|three|four|five|six|seven|eight|nine|ten|first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|ek|do|teen|char|paanch|panch|chhe|saat|aath|nau|das|pehla|pehli|dusra|dusri|teesra|teesri|chautha|chauthi|paanchva|chhatha|saatva|aathva|nauva|dasva|next|then|after that|uske baad|phir|aakhir mein|finally|sabse pehle|pehle)\\b)';
-  const re = new RegExp('(?:^|[\\s,;.]\\s*)(' + marker + ')[\\s,:.)-]+', 'gi');
+  LIST_MARKER_RE.lastIndex = 0;
+  const colonMatch = /^([^:\n]{2,80}?)\s*:/.exec(s);
+  const leadEnd = colonMatch && isListLead(colonMatch[1]) ? colonMatch[0].length : 0;
   const matches = [];
   let m;
-  while ((m = re.exec(s))) {
-    const token = (m[1] || '').toLowerCase().replace(/[.)]$/, '');
+  while ((m = LIST_MARKER_RE.exec(s))) {
+    if (leadEnd && m.index < leadEnd) continue;
+    const rawSep = m[0];
+    const token = (m[1] || '').trim().toLowerCase().replace(/[.):]$/, '');
     const rest = s.slice(m.index + m[0].length).trim().toLowerCase();
+    // Require whitespace or punctuation after a marker token so words aren't clipped.
+    if (rest && !/[\s,:.)-]$/.test(rawSep)) continue;
     if (/^(?:line|paragraph|page)\b/.test(rest)) continue;
-    matches.push({ index: m.index, end: re.lastIndex, token });
+    matches.push({ index: m.index, end: LIST_MARKER_RE.lastIndex, token, rawToken: (m[1] || '').trim() });
   }
-  if (matches.length < 2) return [];
-  const lead = s.slice(0, matches[0].index).trim();
-  if (lead && !isListLead(lead)) return [];
-  // Two bare number words with no list lead are usually quantities
-  // ("two apples and three oranges"), not an instruction to make a list.
-  if (!lead && matches.length < 3) return [];
-  const strong = matches.filter((x) => /^\d+$/.test(x.token) || Object.prototype.hasOwnProperty.call(NUM_WORDS, x.token)).length;
-  if (strong < 2) return [];
-  const items = [];
-  for (let i = 0; i < matches.length; i++) {
-    const body = s.slice(matches[i].end, i + 1 < matches.length ? matches[i + 1].index : s.length);
-    const item = stripListMarker(body).replace(/[;,.]+$/g, '').trim();
-    if (item) items.push(item);
+  if (matches.length >= 2) {
+    const lead = s.slice(0, matches[0].index).trim();
+    if (!lead || isListLead(lead)) {
+      const strongTwoCount = matches.filter((x) => STRONG_TWO_ITEM_MARKER.test(x.rawToken)).length;
+      const numericOrBullet = matches.filter((x) =>
+        /^\d+$/.test(x.token) ||
+        Object.prototype.hasOwnProperty.call(NUM_WORDS, x.token) ||
+        STRONG_TWO_ITEM_MARKER.test(x.rawToken)
+      ).length;
+      // Two bare number words with no list lead are usually quantities
+      // ("two apples and three oranges"), not an instruction to make a list.
+      const enoughWithoutLead = strongTwoCount >= 2 || matches.length >= 3;
+      if ((lead || enoughWithoutLead) && numericOrBullet >= 2) {
+        const items = [];
+        for (let i = 0; i < matches.length; i++) {
+          const body = s.slice(matches[i].end, i + 1 < matches.length ? matches[i + 1].index : s.length);
+          const item = stripListMarker(body).replace(/[;,.]+$/g, '').trim();
+          if (item) items.push(item);
+        }
+        if (items.length >= 2) return items;
+      }
+    }
   }
-  return items.length >= 2 ? items : [];
+  return parseLeadDelimitedItems(s);
 }
 
 function formatSmartList(text) {
   const items = parseListItems(text);
   if (!items.length) return String(text || '');
-  const format = detectListFormat(text);
+  const s = String(text || '').trim();
+  const bulletCount = items.length >= 2 && (s.match(/\b(?:next\s+)?bullet(?:\s+point)?\b/gi) || []).length >= 2;
+  const format = bulletCount ? 'bullets' : detectListFormat(text);
   if (format === 'checklist') return items.map((item) => '- [ ] ' + item).join('\n');
   if (format === 'bullets') return items.map((item) => '- ' + item).join('\n');
   return items.map((item, i) => (i + 1) + '. ' + item).join('\n');
