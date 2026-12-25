@@ -13,6 +13,7 @@ function setup(options) {
   const dict = new Dictation({
     now: () => clock,
     handsFreeEnabled: () => o.handsFree !== false,
+    talkMode: o.talkMode,
     startCapture: () => {
       calls.push('start');
       if (o.failStart) throw new Error('no helper');
@@ -265,4 +266,90 @@ test('error during stopping discards', () => {
   t.dict.onRecError('boom');
   assert.equal(t.dict.phase, 'idle');
   assert.equal(t.captures()[0].session.canceled, true);
+});
+
+test('toggle mode starts locked on key down, ignores key up and stops on the next down', () => {
+  const t = setup({ talkMode: 'toggle', handsFree: false });
+  const target = { exe: 'notepad.exe', name: 'Notepad', title: 'notes.txt', pid: 5, hwnd: 9 };
+  t.dict.onDown({ source: 'key', target });
+  assert.equal(t.dict.phase, 'starting');
+  assert.equal(t.dict.isLocked(), true);
+  assert.equal(t.dict.session.locked, true);
+  assert.deepEqual(t.dict.session.target, target);
+  t.dict.onUp();
+  assert.equal(t.dict.phase, 'starting');
+  t.dict.onRecStarted();
+  assert.equal(t.dict.phase, 'locked');
+  t.advance(2500);
+  t.dict.onUp();
+  assert.equal(t.dict.phase, 'locked');
+  assert.deepEqual(t.calls, ['start']);
+  t.dict.onDown();
+  assert.equal(t.dict.phase, 'stopping');
+  assert.deepEqual(t.calls, ['start', 'stop']);
+  t.dict.onUp();
+  t.dict.onRecStopped();
+  assert.equal(t.captures().length, 1);
+  assert.equal(t.captures()[0].session.canceled, false);
+});
+
+test('toggle mode stops when the second press arrives before the mic starts', () => {
+  const t = setup({ talkMode: 'toggle' });
+  t.dict.onDown();
+  t.advance(40);
+  t.dict.onUp();
+  t.dict.onDown();
+  assert.equal(t.dict.phase, 'starting');
+  assert.equal(t.dict.session.stopWhenStarted, true);
+  t.dict.onRecStarted();
+  assert.equal(t.dict.phase, 'stopping');
+  assert.deepEqual(t.calls, ['start', 'stop']);
+  t.dict.onRecStopped();
+  assert.equal(t.captures()[0].session.canceled, false);
+});
+
+test('toggle mode accepts a dynamic talkMode and never starts two captures', () => {
+  const t = setup({ talkMode: () => 'toggle' });
+  t.dict.onDown();
+  t.dict.onDown();
+  assert.deepEqual(t.calls, ['start']);
+  assert.equal(t.dict.phase, 'starting');
+  t.dict.onRecStarted();
+  assert.equal(t.dict.phase, 'stopping');
+  t.dict.onRecStopped();
+  assert.equal(t.captures().length, 1);
+  assert.equal(t.captures()[0].session.canceled, false);
+});
+
+test('switching from toggle to hold makes key up stop the locked recording', () => {
+  let mode = 'toggle';
+  const t = setup({ talkMode: () => mode });
+  t.dict.onDown();
+  t.dict.onRecStarted();
+  assert.equal(t.dict.phase, 'locked');
+  mode = 'hold';
+  t.advance(1000);
+  t.dict.onUp();
+  assert.equal(t.dict.phase, 'stopping');
+  t.dict.onRecStopped();
+  assert.equal(t.captures()[0].session.canceled, false);
+});
+
+test('UI toggle and cancel still work in toggle mode', () => {
+  const t = setup({ talkMode: 'toggle' });
+  t.dict.uiToggle();
+  assert.equal(t.dict.phase, 'starting');
+  t.dict.onRecStarted();
+  assert.equal(t.dict.phase, 'locked');
+  t.dict.onCancelKey();
+  assert.equal(t.dict.phase, 'stopping');
+  t.dict.onRecStopped();
+  assert.equal(t.captures()[0].session.canceled, true);
+  const cancelEarly = setup({ talkMode: 'toggle' });
+  cancelEarly.dict.onDown();
+  cancelEarly.dict.onCancelKey();
+  cancelEarly.dict.onRecStarted();
+  assert.equal(cancelEarly.dict.phase, 'stopping');
+  cancelEarly.dict.onRecStopped();
+  assert.equal(cancelEarly.captures()[0].session.canceled, true);
 });

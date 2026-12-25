@@ -1,344 +1,435 @@
 <!doctype html>
-<html lang="en" data-theme="light">
+<html lang="en" data-theme="dark">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; base-uri 'none'; form-action 'none'">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
   <title>Yapp</title>
+  <link rel="icon" href="../assets/icon.png">
   <link rel="stylesheet" href="styles.css">
+  <script src="app.js" defer></script>
 </head>
 <body>
   <div class="app">
-    <header class="topbar">
+    <aside class="sidebar">
       <div class="brand">
-        <span class="brand-mark" aria-hidden="true">Y</span>
-        <span class="brand-name">Yapp</span>
+        <div class="logo">yapp.</div>
+        <p>Stop typing. Start yapping.</p>
       </div>
-      <nav class="tabs" role="tablist" aria-label="Sections">
-        <button class="tab is-active" id="tab-studio" type="button" role="tab" data-tab="studio" aria-selected="true" aria-controls="view-studio">Studio</button>
-        <button class="tab" id="tab-history" type="button" role="tab" data-tab="history" aria-selected="false" aria-controls="view-history">History</button>
-        <button class="tab" id="tab-words" type="button" role="tab" data-tab="words" aria-selected="false" aria-controls="view-words">Words</button>
-        <button class="tab" id="tab-settings" type="button" role="tab" data-tab="settings" aria-selected="false" aria-controls="view-settings">Settings</button>
+      <nav class="nav" role="tablist" aria-label="Settings sections" aria-orientation="vertical">
+        <button class="nav-item" type="button" role="tab" id="tab-general" data-tab="general" aria-controls="panel-general" aria-selected="true">General</button>
+        <button class="nav-item" type="button" role="tab" id="tab-shortcuts" data-tab="shortcuts" aria-controls="panel-shortcuts" aria-selected="false" tabindex="-1">Shortcuts</button>
+        <button class="nav-item" type="button" role="tab" id="tab-transcription" data-tab="transcription" aria-controls="panel-transcription" aria-selected="false" tabindex="-1">Transcription</button>
+        <button class="nav-item" type="button" role="tab" id="tab-styles" data-tab="styles" aria-controls="panel-styles" aria-selected="false" tabindex="-1">Writing Styles</button>
+        <button class="nav-item" type="button" role="tab" id="tab-dictionary" data-tab="dictionary" aria-controls="panel-dictionary" aria-selected="false" tabindex="-1">Dictionary</button>
+        <button class="nav-item" type="button" role="tab" id="tab-snippets" data-tab="snippets" aria-controls="panel-snippets" aria-selected="false" tabindex="-1">Snippets</button>
+        <button class="nav-item" type="button" role="tab" id="tab-history" data-tab="history" aria-controls="panel-history" aria-selected="false" tabindex="-1">History</button>
+        <button class="nav-item" type="button" role="tab" id="tab-about" data-tab="about" aria-controls="panel-about" aria-selected="false" tabindex="-1">About</button>
       </nav>
-      <button id="theme-toggle" class="icon-btn" type="button" aria-label="Switch between light and dark" title="Switch theme">
-        <span class="theme-glyph" aria-hidden="true"></span>
-      </button>
-    </header>
+      <div class="side-foot">
+        <div class="status-line"><span class="status-dot" id="statusDot" aria-hidden="true"></span><span id="statusText">Starting…</span></div>
+        <div class="level-meter" id="levelMeter" aria-hidden="true"><i id="levelBar"></i></div>
+        <div class="version" id="sideVersion">Yapp</div>
+      </div>
+    </aside>
 
-    <main class="views">
-      <section class="view is-active" id="view-studio" role="tabpanel" aria-labelledby="tab-studio">
-        <div class="hero card">
-          <div class="hero-copy">
-            <p class="eyebrow" id="studio-eyebrow">Local voice typing</p>
-            <h1>Say it. <em>Yapp</em> writes it.</h1>
-            <p class="lede" id="studio-hint">Hold your talk keys, speak normally, then let go. Your voice is transcribed on this computer and pasted where the cursor is.</p>
-            <div class="chord-row">
-              <span class="muted">Talk keys</span>
-              <span id="studio-chord" class="chord"></span>
-              <button class="link-btn" type="button" data-goto="settings">Change</button>
-            </div>
-            <div class="chord-row lang-row">
-              <label class="muted" for="studio-lang">Spoken language</label>
-              <select id="studio-lang" class="input select select-sm"></select>
-            </div>
-            <p class="hint lang-hint" id="studio-lang-hint"></p>
-          </div>
-          <div class="hero-pad">
-            <button id="talk-pad" class="talk-pad" type="button" aria-label="Start or finish dictation">
-              <span class="pad-ring" aria-hidden="true"></span>
-              <span class="pad-core">
-                <svg class="pad-icon icon-mic" viewBox="0 0 24 24" width="30" height="30" aria-hidden="true">
-                  <path d="M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3Z" fill="none" stroke="currentColor" stroke-width="1.8"/>
-                  <path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
-                </svg>
-                <svg class="pad-icon icon-stop" viewBox="0 0 24 24" width="30" height="30" aria-hidden="true">
-                  <rect x="6" y="6" width="12" height="12" rx="2.5" fill="currentColor"/>
-                </svg>
-                <span id="pad-label" class="pad-label">Tap to talk</span>
-                <span id="pad-time" class="pad-time"></span>
-              </span>
-            </button>
-            <canvas id="meter" class="meter" width="720" height="112" aria-hidden="true"></canvas>
-            <p class="pad-note" id="pad-note">Hold your talk keys anywhere, or click the pad. Everything stays on this computer.</p>
-          </div>
+    <main class="main">
+      <header class="topbar">
+        <div class="topbar-copy">
+          <h1 id="tabTitle">General</h1>
+          <p id="tabSubtitle">Fast dictation that goes wherever you type.</p>
         </div>
+        <button class="btn primary talk-btn" id="talkButton" type="button" data-action="toggle-dictation" aria-label="Start or stop dictation">
+          <span id="talkLabel">Start dictating</span>
+          <kbd id="talkKbd">F8</kbd>
+        </button>
+      </header>
 
-        <div class="grid-2">
-          <div class="card result-card">
-            <div class="card-head">
-              <h2>Last dictation</h2>
-              <span id="last-badge" class="badge"></span>
-            </div>
-            <p id="last-text" class="last-text is-empty">Nothing yet. Your next dictation will show up here.</p>
-            <div class="card-foot">
-              <span id="last-meta" class="muted small"></span>
-              <button id="last-copy" class="btn btn-ghost" type="button" disabled>Copy</button>
-            </div>
-          </div>
-          <div class="card tips-card">
-            <div class="card-head"><h2>Quick moves</h2></div>
-            <ul class="tips">
-              <li><kbd>Hold</kbd><span>Speak while holding your talk keys, release to paste.</span></li>
-              <li><kbd>Tap</kbd><span>Tap the keys to go hands-free, then tap again to finish.</span></li>
-              <li><kbd>Esc</kbd><span>Throw away the recording in progress.</span></li>
-              <li><kbd>Say</kbd><span><span class="quote">“new line”</span>, <span class="quote">“comma”</span> or <span class="quote">“press enter”</span> to type punctuation and keys.</span></li>
-              <li><kbd>Cmd</kbd><span>Select text and press your command shortcut, then say <span class="quote">“make it formal”</span> or <span class="quote">“fix grammar”</span>.</span></li>
-            </ul>
-          </div>
+      <div class="notice" id="noticeBar" role="status" hidden>
+        <span id="noticeText"></span>
+        <button class="icon-btn" type="button" data-action="dismiss-notice" aria-label="Dismiss notice">×</button>
+      </div>
+
+      <section class="undo-bar" id="undoBar" hidden>
+        <span><strong>Last rewrite inserted.</strong> Undo removes it from the target app.</span>
+        <div class="undo-actions">
+          <button class="btn small" type="button" data-action="undo-rewrite" id="undoButton">Undo</button>
+          <button class="icon-btn" type="button" data-action="dismiss-undo" aria-label="Dismiss undo">×</button>
         </div>
       </section>
 
-      <section class="view" id="view-history" role="tabpanel" aria-labelledby="tab-history" hidden>
-        <div class="stats-row">
-          <div class="stat card"><span class="stat-num" id="stat-words">0</span><span class="stat-label">words today</span></div>
-          <div class="stat card"><span class="stat-num" id="stat-dictations">0</span><span class="stat-label">dictations today</span></div>
-          <div class="stat card"><span class="stat-num" id="stat-wpm">0</span><span class="stat-label">avg words / min</span></div>
-          <div class="stat card"><span class="stat-num" id="stat-saved">0m</span><span class="stat-label">typing time saved</span></div>
-        </div>
-        <div class="card list-card">
-          <div class="card-head">
-            <h2>History</h2>
-            <div class="head-tools">
-              <input id="history-search" class="input search" type="search" placeholder="Search transcripts" aria-label="Search transcripts">
-              <button id="history-clear" class="btn btn-ghost" type="button">Clear all</button>
-            </div>
+      <section class="command-preview" id="commandPreviewBar" aria-live="polite" hidden>
+        <div class="command-preview-head">
+          <div class="command-preview-title">
+            <span class="eyebrow">Command preview</span>
+            <strong id="commandPreviewTitle">Review rewrite</strong>
           </div>
-          <ul id="history-list" class="history-list"></ul>
-          <p id="history-empty" class="empty muted">No dictations yet. They will land here and never leave this computer.</p>
+          <span class="pill" id="commandPreviewMeta"></span>
+        </div>
+        <p class="hint" id="commandPreviewNote"></p>
+        <textarea id="commandPreviewText" rows="3" maxlength="50000" aria-label="Rewrite preview"></textarea>
+        <div class="row command-preview-actions">
+          <button class="btn primary" type="button" data-action="preview-insert">Insert</button>
+          <button class="btn" type="button" data-action="preview-copy">Copy</button>
+          <button class="btn ghost" type="button" data-action="preview-discard">Discard</button>
+          <span class="hint preview-dest" id="commandPreviewDest"></span>
         </div>
       </section>
 
-      <section class="view" id="view-words" role="tabpanel" aria-labelledby="tab-words" hidden>
-        <div class="page-head">
-          <p>Teach Yapp the names you use and shortcuts for text you repeat. Changes apply to the next dictation.</p>
-          <div class="save-group">
-            <span id="words-note" class="muted small"></span>
-            <button id="words-save" class="btn btn-primary" type="button">Save changes</button>
+      <section class="suggestions" id="suggestionBar" aria-live="polite" hidden>
+        <div class="suggestions-head">
+          <div>
+            <strong>Dictionary suggestions</strong>
+            <span>Approve corrections before they are added.</span>
           </div>
         </div>
-        <div class="grid-2 equal">
-          <div class="card">
-            <div class="card-head">
-              <h2>Dictionary</h2>
-              <span class="muted small">Fix words Yapp keeps mishearing</span>
-            </div>
-            <div id="dictionary-rows" class="pair-rows"></div>
-            <button id="dictionary-add" class="btn btn-ghost" type="button">Add word</button>
-          </div>
-          <div class="card">
-            <div class="card-head">
-              <h2>Snippets</h2>
-              <span class="muted small">Say a trigger, insert a whole block</span>
-            </div>
-            <div id="snippets-rows" class="pair-rows"></div>
-            <button id="snippets-add" class="btn btn-ghost" type="button">Add snippet</button>
-          </div>
-        </div>
-        <div class="card preview-card">
-          <div class="card-head">
-            <h2>Try it</h2>
-            <span class="muted small">Uses your saved settings and words</span>
-          </div>
-          <textarea id="preview-in" class="input textarea" rows="3" placeholder="um so the meeting moved to thursday actually friday, comma new line dont forget the demo"></textarea>
-          <div class="preview-actions">
-            <button id="preview-run" class="btn btn-primary" type="button">Preview clean-up</button>
-            <span id="preview-enter" class="muted small" hidden>+ presses Enter at the end</span>
-          </div>
-          <div id="preview-out" class="preview-out is-empty">Cleaned text will appear here.</div>
+        <div class="suggestions-list" id="suggestionList"></div>
+        <div class="row">
+          <button class="btn primary" type="button" data-action="apply-suggestions">Add selected</button>
+          <button class="btn ghost" type="button" data-action="dismiss-suggestions">Dismiss</button>
         </div>
       </section>
 
-      <section class="view" id="view-settings" role="tabpanel" aria-labelledby="tab-settings" hidden>
-        <div class="grid-2 equal">
+      <div class="content" id="content">
+        <section class="panel" id="panel-general" role="tabpanel" aria-labelledby="tab-general" data-panel="general">
           <div class="card">
-            <div class="card-head"><h2>Dictation</h2></div>
-            <div class="field">
-              <span class="field-label">Talk keys</span>
-              <div id="keys-capture" class="key-capture">
-                <span id="keys-chord" class="chord"></span>
-                <button id="keys-change" class="btn btn-ghost" type="button">Change shortcut</button>
-              </div>
-              <p class="hint" id="keys-hint">Click Change, hold the keys you want, then let go. Esc cancels.</p>
+            <div class="card-head">
+              <h2>Dictation</h2>
+              <span class="pill" id="dictationStatePill">Ready</span>
             </div>
-            <div class="field">
-              <span class="field-label">Command shortcut</span>
-              <div id="cmd-keys-capture" class="key-capture">
-                <span id="cmd-keys-chord" class="chord"></span>
-                <button id="cmd-keys-change" class="btn btn-ghost" type="button">Change shortcut</button>
+            <div class="field-row">
+              <div class="field-copy">
+                <span class="label">Talk mode</span>
+                <p class="hint">Toggle starts and stops with one press. Hold records while the key is held; a quick tap keeps listening.</p>
               </div>
-              <p class="hint" id="cmd-keys-hint">Select text in any app, press this shortcut, then say what to do with it. Falls back to your last dictation.</p>
-            </div>
-            <div class="field">
-              <label class="field-label" for="mic-select">Microphone</label>
-              <div class="inline-row">
-                <select id="mic-select" class="input select"></select>
-                <button id="mic-refresh" class="btn btn-ghost" type="button">Refresh</button>
+              <div class="segmented" role="radiogroup" aria-label="Talk mode">
+                <label><input type="radio" name="talkModeGeneral" data-setting="talkMode" value="toggle"><span>Toggle</span></label>
+                <label><input type="radio" name="talkModeGeneral" data-setting="talkMode" value="hold"><span>Hold</span></label>
               </div>
             </div>
-            <div class="field">
-              <label class="field-label" for="lang-select">Spoken language</label>
-              <select id="lang-select" class="input select"></select>
-              <p class="hint lang-hint" id="lang-hint"></p>
-            </div>
-            <div class="field" id="hinglish-output-field" hidden>
-              <label class="field-label" for="hinglish-output">Hinglish output</label>
-              <select id="hinglish-output" class="input select">
-                <option value="english">Convert to English (meaning)</option>
-                <option value="roman">Roman Hinglish (as typed)</option>
+            <label class="check">
+              <input type="checkbox" data-setting="autoPaste">
+              <span><strong>Paste automatically</strong><em>When off, Yapp copies the result to the clipboard instead.</em></span>
+            </label>
+            <label class="check">
+              <input type="checkbox" data-setting="soundCues">
+              <span><strong>Sound cues</strong><em>Play short tones when listening starts and stops. Turn off to mute.</em></span>
+            </label>
+            <label class="check">
+              <input type="checkbox" data-setting="startWithWindows">
+              <span><strong>Start with Windows</strong><em>Launch quietly to the tray when you sign in.</em></span>
+            </label>
+            <div class="field-row">
+              <div class="field-copy">
+                <label class="label" for="themeSelect">Appearance</label>
+                <p class="hint">Dark, light, or match Windows.</p>
+              </div>
+              <select id="themeSelect" data-setting="theme">
+                <option value="dark">Dark</option>
+                <option value="light">Light</option>
+                <option value="system">System</option>
               </select>
-              <p class="hint">"English" keeps meaning in clear English. "Roman Hinglish" keeps Hindi+English in Latin letters.</p>
-            </div>
-            <div class="toggles">
-              <label class="toggle">
-                <input type="checkbox" id="set-handsfree">
-                <span class="toggle-track"></span>
-                <span class="toggle-text"><strong>Hands-free</strong><small>Tap the talk keys to keep recording, tap again to finish.</small></span>
-              </label>
-              <label class="toggle">
-                <input type="checkbox" id="set-autopaste">
-                <span class="toggle-track"></span>
-                <span class="toggle-text"><strong>Paste automatically</strong><small>Otherwise the text is only copied to the clipboard.</small></span>
-              </label>
             </div>
           </div>
 
           <div class="card">
-            <div class="card-head"><h2>Text clean-up</h2></div>
-            <div class="toggles">
-              <label class="toggle">
-                <input type="checkbox" id="set-cleanup">
-                <span class="toggle-track"></span>
-                <span class="toggle-text"><strong>Smart clean-up</strong><small>Spacing, casing, spoken punctuation, false starts and fillers. Off = raw transcript.</small></span>
+            <h2>Current setup</h2>
+            <dl class="facts">
+              <div><dt>Shortcut</dt><dd><kbd id="factKeys">F8</kbd></dd></div>
+              <div><dt>Transcription</dt><dd id="factEngine">Groq</dd></div>
+              <div><dt>Writing style</dt><dd id="factStyle">Clean</dd></div>
+              <div><dt>Target app</dt><dd id="factTarget">Not detected yet</dd></div>
+            </dl>
+            <p class="hint" id="factTargetNote">The app in front is captured before listening starts so text goes back to the right place.</p>
+          </div>
+        </section>
+
+        <section class="panel" id="panel-shortcuts" role="tabpanel" aria-labelledby="tab-shortcuts" data-panel="shortcuts" hidden>
+          <div class="card">
+            <h2>Talk shortcut</h2>
+            <p class="hint">F8 is the default. Click the shortcut, then press the key or chord you want. Press Esc to cancel.</p>
+            <div class="key-row">
+              <button class="keycap-btn" type="button" data-action="capture-hold" id="holdCaptureButton">
+                <span id="holdKeysDisplay">F8</span>
+                <em id="holdCaptureHint">Click to change</em>
+              </button>
+              <button class="btn" type="button" data-action="reset-hold">Reset to F8</button>
+              <button class="btn ghost" type="button" data-action="cancel-capture" id="cancelCaptureBtn" hidden>Cancel</button>
+            </div>
+            <div class="warning" id="holdWarnings" hidden></div>
+            <p class="hint" id="helperHint"></p>
+          </div>
+
+          <div class="card">
+            <h2>Command shortcut</h2>
+            <p class="hint">Select text, or use your last dictation, then speak an instruction like “make it formal” or “fix grammar.” Say a saved instruction label below to apply its full wording.</p>
+            <div class="key-row">
+              <button class="keycap-btn" type="button" data-action="capture-command" id="commandCaptureButton">
+                <span id="commandKeysDisplay">Left Ctrl + Left Shift + M</span>
+                <em id="commandCaptureHint">Click to change</em>
+              </button>
+              <button class="btn" type="button" data-action="reset-command">Reset</button>
+              <button class="btn ghost" type="button" data-action="cancel-capture" id="cancelCaptureBtn2" hidden>Cancel</button>
+            </div>
+            <p class="hint" id="commandStatus"></p>
+            <label class="check">
+              <input type="checkbox" data-setting="commandPreview">
+              <span><strong>Preview rewrites first</strong><em>Review or edit the result before it is inserted or copied.</em></span>
+            </label>
+          </div>
+
+          <div class="card">
+            <h2>Saved instructions</h2>
+            <p class="hint">Save reusable commands with a short label. In command mode, say the label to apply the full instruction. Labels are matched ignoring case and punctuation.</p>
+            <div class="add-row snippet-add">
+              <input id="instructionLabel" placeholder="Label, e.g. Standup update" maxlength="40" aria-label="Instruction label">
+              <textarea id="instructionText" rows="2" placeholder="Full instruction, e.g. Summarize my updates as three short bullets…" maxlength="500" aria-label="Instruction text"></textarea>
+              <button class="btn primary" type="button" data-action="add-instruction">Add</button>
+            </div>
+            <div class="edit-list" id="instructionList"></div>
+            <p class="hint" id="instructionEmpty">No saved instructions yet.</p>
+          </div>
+
+          <div class="card">
+            <h2>Behavior</h2>
+            <div class="field-row">
+              <div class="field-copy">
+                <span class="label">Talk mode</span>
+                <p class="hint">Toggle is best for longer dictation. Hold feels like a walkie-talkie.</p>
+              </div>
+              <div class="segmented" role="radiogroup" aria-label="Talk mode">
+                <label><input type="radio" name="talkModeShortcuts" data-setting="talkMode" value="toggle"><span>Toggle</span></label>
+                <label><input type="radio" name="talkModeShortcuts" data-setting="talkMode" value="hold"><span>Hold</span></label>
+              </div>
+            </div>
+            <label class="check">
+              <input type="checkbox" data-setting="handsFree">
+              <span><strong>Keep listening after a quick tap</strong><em>In Hold mode, tap the shortcut quickly to start hands-free recording with automatic pause detection.</em></span>
+            </label>
+          </div>
+        </section>
+
+        <section class="panel" id="panel-transcription" role="tabpanel" aria-labelledby="tab-transcription" data-panel="transcription" hidden>
+          <div class="card">
+            <div class="card-head">
+              <h2>Engine</h2>
+              <span class="pill" id="enginePill">Groq</span>
+            </div>
+            <div class="engine-grid" role="radiogroup" aria-label="Transcription engine">
+              <label class="choice">
+                <input type="radio" name="engineChoice" data-setting="engine" value="groq">
+                <span><strong>Groq cloud</strong><em>Fast and accurate. Needs an API key and an internet connection.</em><b>No large download</b></span>
               </label>
-              <label class="toggle sub" id="toggle-fillers">
-                <input type="checkbox" id="set-fillers">
-                <span class="toggle-track"></span>
-                <span class="toggle-text"><strong>Remove filler words</strong><small>Strips “um”, “uh”, “hmm”.</small></span>
-              </label>
-              <label class="toggle sub" id="toggle-commands">
-                <input type="checkbox" id="set-commands">
-                <span class="toggle-track"></span>
-                <span class="toggle-text"><strong>Spoken commands</strong><small>"comma", "new line", "press enter", "delete last word" and friends.</small></span>
-              </label>
-              <label class="toggle sub" id="toggle-smartlist">
-                <input type="checkbox" id="set-smartlist">
-                <span class="toggle-track"></span>
-                <span class="toggle-text"><strong>Smart lists</strong><small>Turn "one... two... three..." into a numbered list.</small></span>
-              </label>
-              <label class="toggle sub" id="toggle-capitalize">
-                <input type="checkbox" id="set-capitalize">
-                <span class="toggle-track"></span>
-                <span class="toggle-text"><strong>Sentence case</strong><small>Capitalize sentence starts and the word “I”.</small></span>
+              <label class="choice">
+                <input type="radio" name="engineChoice" data-setting="engine" value="local">
+                <span><strong>Offline whisper.cpp</strong><em>Runs on this computer. Optional engine and model downloads.</em><b>Works without sending audio</b></span>
               </label>
             </div>
+            <div class="subcard" id="groqBox">
+              <div class="card-head">
+                <h3>Groq API key</h3>
+                <span class="pill" id="groqKeyState">Not saved</span>
+              </div>
+              <div class="key-entry">
+                <input id="groqKeyInput" type="password" autocomplete="off" spellcheck="false" placeholder="gsk_…" aria-label="Groq API key">
+                <button class="btn primary" type="button" data-action="save-groq">Save key</button>
+                <button class="btn" type="button" data-action="test-groq" id="testGroqBtn">Test key</button>
+                <button class="btn ghost" type="button" data-action="clear-groq" id="clearGroqBtn">Remove</button>
+              </div>
+              <p class="hint key-test-status" id="groqKeyTestStatus" aria-live="polite">Test a pasted or saved key with one tiny Groq request before using it.</p>
+              <p class="hint">Stored encrypted on this computer. Existing keys are never shown. <button class="link" type="button" data-action="open-groq">Get a Groq key</button></p>
+              <div class="field-row">
+                <label class="label" for="groqModelSelect">Transcription model</label>
+                <select id="groqModelSelect" data-setting="groqModel">
+                  <option value="whisper-large-v3">whisper-large-v3</option>
+                  <option value="whisper-large-v3-turbo">whisper-large-v3-turbo</option>
+                </select>
+              </div>
+              <p class="hint">Writing styles and Hinglish → English use the same key for a short text request.</p>
+            </div>
+          </div>
 
-            <div class="settings-divider" role="separator"></div>
-            <p class="section-label">Writing style</p>
-            <div class="field">
-              <label class="field-label" for="style">Style</label>
-              <select id="style" class="input select">
-                <option value="clean">Clean (default)</option>
+          <div class="card">
+            <div class="card-head">
+              <h2>Offline transcription</h2>
+              <span class="pill" id="offlinePill">Optional</span>
+            </div>
+            <p class="hint">Never downloads by itself. Offline files live in your Yapp data folder and can be removed at any time.</p>
+            <div class="offline-list" id="offlineList"></div>
+            <div class="progress" id="offlineProgress" hidden>
+              <div class="progress-top"><span id="offlineProgressLabel"></span><span id="offlineProgressPct"></span></div>
+              <div class="bar"><i id="offlineProgressBar"></i></div>
+            </div>
+            <div class="warning" id="offlineError" hidden></div>
+            <div class="row">
+              <button class="btn" type="button" data-action="offline-open">Open folder</button>
+              <button class="btn" type="button" data-action="offline-cancel" id="offlineCancelBtn" hidden>Cancel download</button>
+              <button class="btn danger-ghost" type="button" data-action="offline-remove" id="offlineRemoveBtn">Remove offline files</button>
+            </div>
+            <p class="hint path" id="offlinePath"></p>
+          </div>
+
+          <div class="card">
+            <h2>Language and microphone</h2>
+            <div class="field-row">
+              <div class="field-copy">
+                <label class="label" for="languageSelect">Spoken language</label>
+                <p class="hint" id="languageHint"></p>
+              </div>
+              <select id="languageSelect" data-setting="language"></select>
+            </div>
+            <div class="field-row">
+              <div class="field-copy">
+                <label class="label" for="hinglishOutputSelect">Hinglish output</label>
+                <p class="hint">Hinglish is transcribed in Roman letters. Convert it to English with Groq, or keep it Roman.</p>
+              </div>
+              <select id="hinglishOutputSelect" data-setting="hinglishOutput">
+                <option value="english">English</option>
+                <option value="roman">Roman Hinglish</option>
+              </select>
+            </div>
+            <div class="field-row">
+              <div class="field-copy">
+                <label class="label" for="micSelect">Microphone</label>
+                <p class="hint" id="micHint">System default microphone.</p>
+              </div>
+              <div class="inline">
+                <select id="micSelect"></select>
+                <button class="btn" type="button" data-action="refresh-mics">Refresh</button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="panel" id="panel-styles" role="tabpanel" aria-labelledby="tab-styles" data-panel="styles" hidden>
+          <div class="card">
+            <h2>Writing style</h2>
+            <p class="hint">With a Groq key and AI rewriting on, one request turns the transcript into the selected style. Clean stays local. Raw skips cleanup. Hinglish → English always uses Groq when selected.</p>
+            <div class="choice-grid" id="styleGrid" role="radiogroup" aria-label="Writing style">
+              <label class="choice compact"><input type="radio" name="stylePicker" data-setting="style" value="clean"><span><strong>Clean</strong><em>Filler words and false starts removed, punctuation and capitals fixed.</em></span></label>
+              <label class="choice compact"><input type="radio" name="stylePicker" data-setting="style" value="email"><span><strong>Email</strong><em>A readable email body with a natural greeting and sign-off.</em></span></label>
+              <label class="choice compact"><input type="radio" name="stylePicker" data-setting="style" value="chat"><span><strong>Chat</strong><em>Short, conversational message for chats and messengers.</em></span></label>
+              <label class="choice compact"><input type="radio" name="stylePicker" data-setting="style" value="notes"><span><strong>Notes</strong><em>Structured notes with headings, bullets, and checklists when useful.</em></span></label>
+              <label class="choice compact"><input type="radio" name="stylePicker" data-setting="style" value="prompt"><span><strong>Prompt</strong><em>A clear, self-contained prompt for an AI assistant.</em></span></label>
+              <label class="choice compact"><input type="radio" name="stylePicker" data-setting="style" value="developer"><span><strong>Developer</strong><em>Commit messages, issues, and technical text; exact identifiers kept.</em></span></label>
+              <label class="choice compact"><input type="radio" name="stylePicker" data-setting="style" value="raw"><span><strong>Raw</strong><em>Your words as transcribed. No cleanup or style changes.</em></span></label>
+            </div>
+          </div>
+
+          <div class="card">
+            <h2>Cleaning</h2>
+            <div class="check-grid">
+              <label class="check"><input type="checkbox" data-setting="cleanup"><span><strong>Clean up dictation</strong><em>Local cleanup always runs first.</em></span></label>
+              <label class="check"><input type="checkbox" data-setting="semantic"><span><strong>Use AI rewriting</strong><em>One Groq request for non-Clean styles. Off keeps local formatting.</em></span></label>
+              <label class="check"><input type="checkbox" data-setting="commands"><span><strong>Spoken punctuation</strong><em>“comma,” “period,” “new line.”</em></span></label>
+              <label class="check"><input type="checkbox" data-setting="fillers"><span><strong>Remove filler words</strong><em>“um,” “uh,” and repeated stumbles.</em></span></label>
+              <label class="check"><input type="checkbox" data-setting="smartList"><span><strong>Format lists</strong><em>Turns spoken items into a list.</em></span></label>
+              <label class="check"><input type="checkbox" data-setting="capitalize"><span><strong>Fix capitals</strong><em>Sentence starts and “I.”</em></span></label>
+            </div>
+            <p class="hint" id="semanticNote"></p>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <h2>App-aware styles</h2>
+              <label class="check inline-check"><input type="checkbox" data-setting="appStyles"><span>Match the app in front</span></label>
+            </div>
+            <p class="hint" id="appContextHint"></p>
+            <div class="override-add">
+              <input id="appNameInput" placeholder="App name, e.g. WhatsApp or notion.exe" maxlength="80" aria-label="App name">
+              <select id="appStyleSelect" aria-label="Style for app">
+                <option value="clean">Clean</option>
                 <option value="email">Email</option>
                 <option value="chat">Chat</option>
                 <option value="notes">Notes</option>
-                <option value="prompt">AI prompt</option>
+                <option value="prompt">Prompt</option>
                 <option value="developer">Developer</option>
                 <option value="raw">Raw</option>
               </select>
-              <p class="hint">Shapes cleaned text for the destination. Raw skips clean-up and keeps words as heard.</p>
+              <button class="btn" type="button" data-action="add-override">Add override</button>
             </div>
-            <div class="toggles">
-              <label class="toggle sub" id="toggle-appstyles">
-                <input type="checkbox" id="set-appstyles">
-                <span class="toggle-track"></span>
-                <span class="toggle-text"><strong>Match style to the active app</strong><small>Pick Email, Chat, Notes, AI prompt or Developer from the last app used outside Yapp. Detection stays on this computer.</small></span>
-              </label>
-            </div>
-            <p class="hint" id="detected-app-hint">Detected app: none yet</p>
-            <div class="field">
-              <span class="field-label">App rules</span>
-              <div id="app-style-rows"></div>
-              <div class="inline-row app-rules-actions">
-                <button id="app-style-add" class="btn btn-ghost" type="button">Add app rule</button>
-                <button id="app-style-save" class="btn btn-primary" type="button">Save rules</button>
-                <span id="app-rules-note" class="muted small"></span>
-              </div>
-              <p class="hint">Match by process name or window title, e.g. <code>whatsapp.exe</code> or <code>ChatGPT</code>. Rules win over automatic matching; your style above is the fallback.</p>
-            </div>
-            <div class="field">
-              <span class="field-label">Appearance</span>
-              <div class="segmented" id="theme-seg" role="group" aria-label="Theme">
-                <button type="button" data-theme="system">System</button>
-                <button type="button" data-theme="light">Light</button>
-                <button type="button" data-theme="dark">Dark</button>
-              </div>
-            </div>
+            <p class="hint" id="overrideWarning"></p>
+            <div class="override-list" id="overrideList"></div>
           </div>
-        </div>
 
-        <div class="card engine-card">
-          <div class="card-head"><h2>Transcription engine</h2></div>
-          <div class="segmented" id="engine-seg" role="group" aria-label="Transcription engine">
-            <button type="button" data-engine="local">On this computer</button>
-            <button type="button" data-engine="groq">Groq cloud</button>
+          <div class="card">
+            <h2>Cleanup preview</h2>
+            <p class="hint">Local preview only; nothing is sent to Groq.</p>
+            <textarea id="previewInput" rows="3" placeholder="Type a sample dictation…"></textarea>
+            <div class="row"><button class="btn" type="button" data-action="preview-cleanup">Preview cleanup</button></div>
+            <pre class="preview-output" id="previewOutput" aria-live="polite"></pre>
           </div>
-          <p class="hint" id="engine-hint"></p>
-          <div id="groq-box" class="engine-detail" hidden>
-            <div class="field">
-              <label class="field-label" for="groq-model">Cloud model</label>
-              <select id="groq-model" class="input select">
-                <option value="whisper-large-v3">whisper-large-v3 — most accurate for Hindi and Hinglish</option>
-                <option value="whisper-large-v3-turbo">whisper-large-v3-turbo — faster and cheaper</option>
-              </select>
-            </div>
-            <div class="field">
-              <label class="field-label" for="groq-key">Groq API key</label>
-              <div class="inline-row">
-                <input id="groq-key" class="input grow" type="password" autocomplete="off" spellcheck="false" placeholder="gsk_…">
-                <button id="groq-save" class="btn btn-primary" type="button">Save key</button>
-                <button id="groq-clear" class="btn btn-ghost" type="button">Remove</button>
-              </div>
-              <p class="hint" id="groq-key-hint"></p>
-            </div>
-            <p class="hint">While Groq cloud is on, recordings are uploaded to Groq for transcription. The key is encrypted on this computer and never shown again. <button id="open-groq" class="link-btn" type="button">Get a free key at console.groq.com</button></p>
-          </div>
-        </div>
+        </section>
 
-        <div class="card system-card">
-          <div class="card-head">
-            <h2>System</h2>
-            <button id="engine-recheck" class="btn btn-ghost" type="button">Check again</button>
+        <section class="panel" id="panel-dictionary" role="tabpanel" aria-labelledby="tab-dictionary" data-panel="dictionary" hidden>
+          <div class="card">
+            <h2>Dictionary</h2>
+            <p class="hint">Yapp uses these spellings in transcription hints, local cleanup, and the final rewrite. Add names, products, and jargon.</p>
+            <div class="add-row">
+              <input id="dictFrom" placeholder="Heard as…" maxlength="80" aria-label="Heard as">
+              <span class="arrow" aria-hidden="true">→</span>
+              <input id="dictTo" placeholder="Write as…" maxlength="400" aria-label="Write as">
+              <button class="btn primary" type="button" data-action="add-dictionary">Add</button>
+            </div>
+            <div class="edit-list" id="dictList"></div>
+            <p class="hint" id="dictEmpty">No dictionary entries yet.</p>
           </div>
-          <div class="toggles system-toggles">
-            <label class="toggle">
-              <input type="checkbox" id="set-startup">
-              <span class="toggle-track"></span>
-              <span class="toggle-text"><strong>Start with Windows</strong><small>Open Yapp in the tray when you sign in. It stays quiet until you use your talk keys.</small></span>
-            </label>
+        </section>
+
+        <section class="panel" id="panel-snippets" role="tabpanel" aria-labelledby="tab-snippets" data-panel="snippets" hidden>
+          <div class="card">
+            <h2>Snippets</h2>
+            <p class="hint">Say or type a trigger and Yapp replaces it with this exact text, including line breaks. Snippets expand after cleanup and are preserved through AI rewriting.</p>
+            <div class="add-row snippet-add">
+              <input id="snippetTrigger" placeholder="Trigger, e.g. my email" maxlength="80" aria-label="Trigger">
+              <textarea id="snippetText" rows="2" placeholder="Exact text to insert…" maxlength="2000" aria-label="Exact text to insert"></textarea>
+              <button class="btn primary" type="button" data-action="add-snippet">Add</button>
+            </div>
+            <div class="edit-list" id="snippetList"></div>
+            <p class="hint" id="snippetEmpty">No snippets yet.</p>
           </div>
-          <dl class="kv">
-            <dt>Speech engine</dt>
-            <dd id="sys-engine">Checking…</dd>
-            <dt>Voice helper</dt>
-            <dd id="sys-helper">Checking…</dd>
-            <dt>Data file</dt>
-            <dd id="sys-data" class="mono small"></dd>
-          </dl>
-          <div class="inline-row">
-            <button id="open-data" class="btn btn-ghost" type="button">Open data folder</button>
-            <button id="open-repo" class="btn btn-ghost" type="button">Project on GitHub</button>
-            <span class="muted small" id="about-line"></span>
+        </section>
+
+        <section class="panel" id="panel-history" role="tabpanel" aria-labelledby="tab-history" data-panel="history" hidden>
+          <div class="card">
+            <div class="stats-row" id="statsRow"></div>
           </div>
-        </div>
-      </section>
+          <div class="card">
+            <div class="history-toolbar">
+              <input id="historySearch" placeholder="Search history…" maxlength="100" aria-label="Search history">
+              <button class="btn ghost" type="button" data-action="clear-history">Clear all</button>
+            </div>
+            <div id="historyList"></div>
+          </div>
+        </section>
+
+        <section class="panel" id="panel-about" role="tabpanel" aria-labelledby="tab-about" data-panel="about" hidden>
+          <div class="card about-hero">
+            <div class="about-logo">yapp.</div>
+            <p class="about-tag">Stop typing. Start yapping.</p>
+            <p class="hint">Version <span id="aboutVersion">—</span> · Windows x64</p>
+          </div>
+          <div class="card">
+            <h2>Links</h2>
+            <div class="row">
+              <button class="btn" type="button" data-action="open-data">Open data folder</button>
+              <button class="btn" type="button" data-action="open-groq">Groq console</button>
+              <button class="btn" type="button" data-action="open-repo">GitHub repository</button>
+            </div>
+          </div>
+          <div class="card">
+            <h2>Privacy</h2>
+            <p class="hint">Audio goes to Groq only when Groq transcription is selected. Writing styles, command mode, key tests, and Hinglish → English send a small text request to Groq when those options need it. History, dictionary, snippets, saved instructions, and settings stay on this computer.</p>
+          </div>
+          <div class="card">
+            <h2>Credits</h2>
+            <p class="hint">Speech recognition by OpenAI Whisper. Optional offline runtime and models by whisper.cpp, downloaded from their public releases and Hugging Face only when you ask.</p>
+          </div>
+        </section>
+      </div>
     </main>
-
-    <footer class="statusbar">
-      <span id="status-dot" class="dot" aria-hidden="true"></span>
-      <span id="status-text" class="status-text">Starting…</span>
-      <span id="status-key" class="status-key"></span>
-    </footer>
   </div>
-  <script src="app.js"></script>
+
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 </body>
 </html>

@@ -27,20 +27,27 @@ function resolveEngine(options) {
   const appRoot = o.appRoot;
   const env = o.env || process.env;
   const home = o.home || os.homedir();
+  const offlineDir = o.offlineDir ? path.resolve(o.offlineDir) : '';
+  const offlineWhisper = offlineDir ? [path.join(offlineDir, 'whisper', WHISPER_CLI)] : [];
+  const offlineServer = offlineDir ? [path.join(offlineDir, 'whisper', WHISPER_SERVER)] : [];
   const cli = firstFile([
     env.YAPP_WHISPER_CLI,
+    ...offlineWhisper,
     path.join(appRoot, 'bin', 'whisper', WHISPER_CLI),
     path.join(home, 'whisper', 'bin', WHISPER_CLI),
     path.join(appRoot, 'bin', WHISPER_CLI)
   ]);
   const server = firstFile([
     env.YAPP_WHISPER_SERVER,
+    ...offlineServer,
     path.join(appRoot, 'bin', 'whisper', WHISPER_SERVER),
     path.join(home, 'whisper', 'bin', WHISPER_SERVER),
     path.join(appRoot, 'bin', WHISPER_SERVER)
   ]);
+  const offlineModels = offlineDir ? [path.join(offlineDir, 'models')] : [];
   const modelCandidates = (names) => [
     ...names.map((name) => path.join(appRoot, 'bin', 'models', name)),
+    ...offlineModels.flatMap((dir) => names.map((name) => path.join(dir, name))),
     ...names.map((name) => path.join(home, 'whisper', name)),
     ...names.map((name) => path.join(appRoot, 'bin', name))
   ];

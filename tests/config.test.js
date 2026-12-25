@@ -9,6 +9,7 @@ const {
   sanitizeSettings,
   sanitizeDictionary,
   sanitizeSnippets,
+  sanitizeInstructions,
   sanitizeAppOverrides,
   sanitizeCloudKey,
   sanitizeData,
@@ -18,8 +19,24 @@ const {
 test('defaults are sane', () => {
   const s = sanitizeSettings(null);
   assert.deepEqual(s, DEFAULT_SETTINGS);
-  assert.deepEqual(s.holdKeys, ['ControlLeft', 'AltLeft']);
+  assert.deepEqual(s.holdKeys, ['F8']);
+  assert.equal(s.talkMode, 'toggle');
+  assert.equal(s.engine, 'groq');
+  assert.equal(s.semantic, true);
+  assert.equal(s.theme, 'dark');
   assert.equal(s.startWithWindows, false);
+  assert.equal(s.soundCues, true);
+  assert.equal(s.commandPreview, true);
+});
+
+test('sound cues and command preview are boolean settings', () => {
+  assert.equal(sanitizeSettings({ soundCues: false }).soundCues, false);
+  assert.equal(sanitizeSettings({ soundCues: 'muted' }).soundCues, true);
+  assert.equal(sanitizeSettings({ commandPreview: false }).commandPreview, false);
+  assert.equal(sanitizeSettings({ commandPreview: 0 }).commandPreview, true);
+  const base = sanitizeSettings({ soundCues: false, commandPreview: false });
+  assert.equal(sanitizeSettings({}, base).soundCues, false);
+  assert.equal(sanitizeSettings({}, base).commandPreview, false);
 });
 
 test('Start with Windows is an opt-in boolean', () => {
@@ -34,6 +51,7 @@ test('garbage input falls back to defaults', () => {
     settings: DEFAULT_SETTINGS,
     dictionary: [],
     snippets: [],
+    instructions: [],
     history: [],
     cloudKey: ''
   });
@@ -63,15 +81,41 @@ test('hinglish is a valid language and maps to whisper Hindi', () => {
   assert.equal(whisperLanguage('auto'), 'auto');
 });
 
+test('expanded languages are accepted by settings sanitizing', () => {
+  for (const code of ['bn', 'ta', 'ur', 'ar', 'sw']) {
+    assert.equal(sanitizeSettings({ language: code }).language, code);
+  }
+});
+
 test('wrong types are ignored', () => {
-  const s = sanitizeSettings({ autoPaste: 'yes', handsFree: 1, language: 'klingon', theme: 'neon', micName: 42, engine: 'warp', groqModel: 'gpt' });
+  const s = sanitizeSettings({
+    autoPaste: 'yes',
+    handsFree: 1,
+    language: 'klingon',
+    theme: 'neon',
+    micName: 42,
+    engine: 'warp',
+    groqModel: 'gpt',
+    talkMode: 'shout',
+    semantic: 'yes'
+  });
   assert.equal(s.autoPaste, true);
   assert.equal(s.handsFree, true);
   assert.equal(s.language, 'en');
-  assert.equal(s.theme, 'system');
-  assert.equal(s.engine, 'local');
+  assert.equal(s.theme, 'dark');
+  assert.equal(s.engine, 'groq');
   assert.equal(s.groqModel, 'whisper-large-v3');
   assert.equal(s.micName, '');
+  assert.equal(s.talkMode, 'toggle');
+  assert.equal(s.semantic, true);
+});
+
+test('talk mode and semantic rewriting are validated', () => {
+  assert.equal(sanitizeSettings({ talkMode: 'hold' }).talkMode, 'hold');
+  assert.equal(sanitizeSettings({ talkMode: 'toggle' }).talkMode, 'toggle');
+  assert.equal(sanitizeSettings({ talkMode: 'nope' }).talkMode, 'toggle');
+  assert.equal(sanitizeSettings({ semantic: false }).semantic, false);
+  assert.equal(sanitizeSettings({ semantic: 0 }).semantic, true);
 });
 
 test('engine and Groq model are validated', () => {
@@ -125,11 +169,34 @@ test('dictionary and snippets are capped', () => {
   assert.equal(snippets[0].text.length, LIMITS.snippetText);
 });
 
+test('saved command instructions are trimmed, de-duplicated and capped', () => {
+  const out = sanitizeInstructions([
+    { label: '  Standup update ', text: '  Summarize my updates as three bullets.  ' },
+    { label: 'standup update', text: 'duplicate label' },
+    { label: '', text: 'no label' },
+    { label: 'no text', text: '   ' },
+    null,
+    { label: 'x'.repeat(200), text: 'y'.repeat(1000) }
+  ]);
+  assert.equal(out.length, 2);
+  assert.deepEqual(out[0], { label: 'Standup update', text: 'Summarize my updates as three bullets.' });
+  assert.equal(out[1].label.length, LIMITS.instructionLabel);
+  assert.equal(out[1].text.length, LIMITS.instructionText);
+  const many = Array.from({ length: 100 }, (_, i) => ({ label: 'label ' + i, text: 'text ' + i }));
+  assert.equal(sanitizeInstructions(many).length, LIMITS.instructions);
+});
+
 test('sanitizeData keeps valid history entries', () => {
-  const data = sanitizeData({ settings: { theme: 'dark' }, history: [{ t: 1, out: 'hi' }, null], dictionary: [{ from: 'a', to: 'b' }] });
+  const data = sanitizeData({
+    settings: { theme: 'dark' },
+    history: [{ t: 1, out: 'hi' }, null],
+    dictionary: [{ from: 'a', to: 'b' }],
+    instructions: [{ label: 'Email', text: 'Make it concise.' }, null]
+  });
   assert.equal(data.settings.theme, 'dark');
   assert.equal(data.history.length, 1);
   assert.equal(data.dictionary.length, 1);
+  assert.equal(data.instructions.length, 1);
 });
 
 test('writing styles include developer and fall back to clean', () => {

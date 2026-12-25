@@ -21,6 +21,7 @@ class Dictation extends EventEmitter {
     this.startCapture = o.startCapture;
     this.stopCapture = o.stopCapture || (() => {});
     this.handsFreeEnabled = o.handsFreeEnabled || (() => true);
+    this.talkMode = o.talkMode == null ? 'hold' : o.talkMode;
     this.tapMs = o.tapMs == null ? TAP_MS : o.tapMs;
     this.maxRecordMs = o.maxRecordMs == null ? MAX_RECORD_MS : o.maxRecordMs;
     this.startTimeoutMs = o.startTimeoutMs == null ? START_TIMEOUT_MS : o.startTimeoutMs;
@@ -56,12 +57,27 @@ class Dictation extends EventEmitter {
     }
   }
 
-  onDown() {
-    if (this.phase === 'idle') this.begin(false);
+  getTalkMode() {
+    const mode = typeof this.talkMode === 'function' ? this.talkMode() : this.talkMode;
+    return mode === 'toggle' ? 'toggle' : 'hold';
+  }
+
+  onDown(meta) {
+    const mode = this.getTalkMode();
+    if (mode === 'toggle') {
+      if (this.phase === 'idle') {
+        this.begin(true, meta);
+      } else if (this.phase === 'starting' || this.phase === 'recording' || this.phase === 'locked') {
+        this.requestStop();
+      }
+      return;
+    }
+    if (this.phase === 'idle') this.begin(false, meta);
     else if (this.phase === 'starting' || this.phase === 'recording' || this.phase === 'locked') this.requestStop();
   }
 
   onUp() {
+    if (this.getTalkMode() === 'toggle') return;
     const s = this.session;
     if (this.phase === 'locked') {
       this.requestStop();
@@ -90,8 +106,8 @@ class Dictation extends EventEmitter {
     this.stopNow();
   }
 
-  uiToggle() {
-    if (this.phase === 'idle') this.begin(true);
+  uiToggle(meta) {
+    if (this.phase === 'idle') this.begin(true, meta);
     else if (this.phase === 'stopping') this.onCancelKey();
     else this.requestStop();
   }
@@ -122,10 +138,11 @@ class Dictation extends EventEmitter {
     this.finish(true, msg);
   }
 
-  begin(lockOnStart) {
+  begin(lockOnStart, meta) {
+    const context = meta && typeof meta === 'object' ? Object.assign({}, meta) : {};
     let wavPath;
     try {
-      wavPath = this.startCapture();
+      wavPath = this.startCapture(context);
     } catch (err) {
       this.emit('error', err && err.message ? err.message : String(err));
       return;
@@ -141,7 +158,10 @@ class Dictation extends EventEmitter {
       stoppedAt: 0,
       locked: !!lockOnStart,
       stopWhenStarted: false,
-      canceled: false
+      canceled: false,
+      source: context.source || '',
+      target: context.target || null,
+      command: !!context.command
     };
     this.armTimer(this.startTimeoutMs, () => {
       if (this.phase === 'starting' && this.session) this.finish(true, 'Microphone did not start in time.');

@@ -21,6 +21,7 @@ function registerIpc(ipcMain, api, trustedFile, overlayFile) {
     'settings:set': (patch) => api.setSettings(patch),
     'dictionary:set': (list) => api.setDictionary(list),
     'snippets:set': (list) => api.setSnippets(list),
+    'instructions:set': (list) => api.setInstructions(list),
     'history:list': (query) => api.listHistory(query),
     'history:delete': (id) => api.deleteHistory(id),
     'history:clear': () => api.clearHistory(),
@@ -31,14 +32,26 @@ function registerIpc(ipcMain, api, trustedFile, overlayFile) {
     'keys:capture': (active) => api.captureKeys(active),
     'dictation:cancel': () => api.cancelDictation(),
     'dictation:toggle': () => api.toggleDictation(),
+    'dictation:undo': (payload) => api.undoLastRewrite(payload),
+    'dictation:dismiss-undo': () => api.dismissUndo(),
+    'command:resolve': (payload) => api.resolveCommandPreview(payload),
     'cleanup:preview': (text) => api.previewCleanup(text),
     'engine:recheck': () => api.recheckEngine(),
     'text:copy': (text) => api.copyText(text),
     'groq:set-key': (key) => api.setGroqKey(key),
+    'groq:test-key': (payload) => api.testGroqKey(payload),
     'groq:clear-key': () => api.clearGroqKey(),
     'app:open-groq': () => api.openGroq(),
     'app:open-data-folder': () => api.openDataFolder(),
-    'app:open-repo': () => api.openRepo()
+    'app:open-repo': () => api.openRepo(),
+    'offline:status': () => api.offlineStatus(),
+    'offline:install-engine': () => api.offlineInstallEngine(),
+    'offline:install-model': (key) => api.offlineInstallModel(key),
+    'offline:cancel': () => api.offlineCancel(),
+    'offline:remove': () => api.offlineRemove(),
+    'offline:open-folder': () => api.offlineOpenFolder(),
+    'suggestions:apply': (items) => api.applySuggestions(items),
+    'suggestions:dismiss': () => api.dismissSuggestions()
   };
 
   for (const channel of Object.keys(handlers)) {
@@ -59,6 +72,9 @@ function registerIpc(ipcMain, api, trustedFile, overlayFile) {
     });
     ipcMain.on('overlay:cancel', (event) => {
       if (isTrustedSender(event, overlayFile)) api.overlayCancel();
+    });
+    ipcMain.on('overlay:undo', (event) => {
+      if (isTrustedSender(event, overlayFile)) api.overlayUndo();
     });
   }
 }

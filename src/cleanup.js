@@ -5,7 +5,7 @@
 
 const FILLERS = /(?:,\s*)?\b(?:um+|uh+|erm+|uhm+|hmm+|mmm+)\b\s*,?\s*/gi;
 const REPEAT = /\b([\w'-]+)(\s+\1\b)+/gi;
-const BACKTRACK_MARKER = /\s*,?\s*\b(?:actually|no\s+wait|i\s+mean(?:\s+that)?|sorry[, ]+make\s+(?:it|that)|change\s+that\s+to|change\s+(?:it|this)\s+to|make\s+(?:it|that)|no[, ]+i\s+meant|mera\s+matlab\b|uski\s+jagah\b|iski\s+jagah\b|aisa\s+nahi\b|arre\s+nahi\b|arey\s+nahi\b|nahi\s+nahi\b)\b[,\s:–-]*/gi;
+const BACKTRACK_MARKER = /\s*,?\s*\b(?:(?:no|nahi|na)\s*,?\s+(?:make\s+(?:it|that|them)|change\s+(?:it|that|this)\s+to|i\s+meant?)|actually|no\s+wait|i\s+mean(?:\s+that)?|sorry[, ]+make\s+(?:it|that)|change\s+that\s+to|change\s+(?:it|this)\s+to|make\s+(?:it|that|them)|no[, ]+i\s+meant|mera\s+matlab\b|uski\s+jagah\b|iski\s+jagah\b|aisa\s+nahi\b|arre\s+nahi\b|arey\s+nahi\b|nahi\s+nahi\b)\b[,\s:–-]*/gi;
 const SCRATCH_MARKER = /\b(?:scratch\s+that|delete\s+that|forget\s+that|never\s+mind|nevermind|rehne\s+do|chhodo|chodo|rehne\s+de|jaane\s+do)\b[.,!?]?/i;
 const PRESS_ENTER_END = /\bpress\s+enter(?:\s+key)?\b[.!?]?\s*$/i;
 const PRESS_ENTER_ANY = /\bpress\s+enter(?:\s+key)?\b/gi;
@@ -60,7 +60,6 @@ function applyCommands(text) {
   cmd(/\b(?:delete|remove|clear)\s+(?:the\s+)?last\s+sentence\b/gi, 'delete_sentence');
   cmd(/\b(?:delete|remove|clear)\s+(?:the\s+)?last\s+word\b/gi, 'delete_word');
   cmd(/\b(?:undo\s+that|undo\s+it)\b/gi, 'undo');
-  cmd(/\b(?:start\s+(?:a\s+)?bullet\s+list|start\s+bullets?)\b/gi, 'start_bullets');
   cmd(/\b(?:last\s+word\s+hata\s+do|aakhri\s+shabd\s+hata\s+do)\b/gi, 'delete_word');
   cmd(/\b(?:last\s+sentence\s+hata\s+do|aakhri\s+line\s+hata\s+do)\b/gi, 'delete_sentence');
   return { text: s, enter, edits };
@@ -189,6 +188,7 @@ function tidy(text) {
 
 function capitalizeSentences(text, english) {
   let s = String(text).replace(/(^|[.!?]\s+|\n+)([a-z])/g, (m, pre, ch) => pre + ch.toUpperCase());
+  s = s.replace(/(^|\n)(\s*(?:[-*•]\s+(?:\[[ xX]\]\s+)?|\d+[.)]\s+))([a-z])/g, (m, pre, mark, ch) => pre + mark + ch.toUpperCase());
   if (english) s = s.replace(/\bi\b/g, 'I');
   return s;
 }
@@ -213,16 +213,54 @@ function applyDictionary(text, dictionary) {
   return s;
 }
 
+function sortedSnippets(snippets) {
+  return (snippets || []).slice().sort((a, b) => String((b && b.trigger) || '').length - String((a && a.trigger) || '').length);
+}
+
 function applySnippets(text, snippets) {
   let s = String(text);
-  const list = (snippets || []).slice().sort((a, b) => String((b && b.trigger) || '').length - String((a && a.trigger) || '').length);
-  for (const item of list) {
+  for (const item of sortedSnippets(snippets)) {
     const trigger = String(item && item.trigger != null ? item.trigger : '').trim();
     if (!trigger) continue;
     const to = item.text == null ? '' : String(item.text);
     s = s.replace(phraseRegex(trigger), () => to);
   }
   return s;
+}
+
+function protectSnippets(text, snippets) {
+  let s = String(text);
+  const slots = [];
+  for (const item of sortedSnippets(snippets)) {
+    const trigger = String(item && item.trigger != null ? item.trigger : '').trim();
+    if (!trigger) continue;
+    const to = item.text == null ? '' : String(item.text);
+    s = s.replace(phraseRegex(trigger), () => {
+      const token = '[[YAPP_SNIPPET_' + (slots.length + 1) + ']]';
+      slots.push({ token, text: to });
+      return token;
+    });
+  }
+  return { text: s, slots };
+}
+
+function restoreSnippets(text, slots) {
+  let s = String(text);
+  let ok = true;
+  for (const slot of slots || []) {
+    if (!s.includes(slot.token)) {
+      ok = false;
+      continue;
+    }
+    s = s.replace(new RegExp(escapeRe(slot.token), 'g'), () => slot.text);
+  }
+  return { text: s, ok };
+}
+
+function extractTrailingEnter(text) {
+  const s = String(text == null ? '' : text).replace(/\r/g, '').trim();
+  if (PRESS_ENTER_END.test(s)) return { text: s.replace(PRESS_ENTER_END, '').trim(), enter: true };
+  return { text: s, enter: false };
 }
 
 function finalTrim(text) {
@@ -265,19 +303,49 @@ const NUM_WORDS = {
 };
 
 function stripListMarker(segment) {
-  let s = String(segment || '').trim();
-  s = s.replace(/^(?:[-*•]\s+|\d+[.)]\s+)/, '');
-  s = s.replace(/^(?:number|step)\s+\d+\b[\s,:-]*/i, '');
-  s = s.replace(/^(?:one|two|three|four|five|six|seven|eight|nine|ten|first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|ek|do|teen|char|paanch|panch|chhe|saat|aath|nau|das|pehla|pehli|dusra|dusri|teesra|teesri|chautha|chauthi|paanchva|chhatha|saatva|aathva|nauva|dasva)\b[\s,:.)-]*/i, '');
-  s = s.replace(/^(?:next|then|after that|uske baad|phir|aakhir mein|finally|sabse pehle|pehle)\b[\s,:-]*/i, '');
-  return s.trim();
+  const s = String(segment || '').trim();
+  const bullet = /^[-*•]\s+(?:\[[ xX]\]\s+)?/.exec(s);
+  if (bullet) return s.slice(bullet[0].length).trim();
+  const numbered = /^\d+[.)]\s+/.exec(s);
+  if (numbered) return s.slice(numbered[0].length).trim();
+  let rest = s.replace(/^(?:number|step)\s+\d+\b[\s,:-]*/i, '');
+  rest = rest.replace(/^(?:one|two|three|four|five|six|seven|eight|nine|ten|first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|ek|do|teen|char|paanch|panch|chhe|saat|aath|nau|das|pehla|pehli|dusra|dusri|teesra|teesri|chautha|chauthi|paanchva|chhatha|saatva|aathva|nauva|dasva)\b[\s,:.)-]*/i, '');
+  rest = rest.replace(/^(?:next|then|after that|uske baad|phir|aakhir mein|finally|sabse pehle|pehle)\b[\s,:-]*/i, '');
+  return rest.trim();
+}
+
+function listFormatFromLead(lead) {
+  const l = String(lead || '').toLowerCase();
+  if (/\b(?:check\s*list|checklist|to[\s-]?do|task list)\b/.test(l)) return 'checklist';
+  if (/\b(?:bullet(?:ed|s)?|bullet\s+points?)\b/.test(l) || /^start\s+bullets?\b/.test(l)) return 'bullets';
+  return 'numbered';
+}
+
+function isListLead(lead) {
+  const l = String(lead || '').trim().replace(/[.!?:,\-]+$/g, '').trim().toLowerCase();
+  if (!l) return true;
+  if (/^(?:(?:here(?:'s| is)?|this is)\s+)?(?:(?:my|the|a|ek)\s+)?(?:list|todo|to[\s-]?do|tasks?|steps?|checklist|bullets?)\b/.test(l)) return true;
+  if (/^(?:please\s+)?(?:make|create|write|give(?:\s+me)?|prepare|start)\b[\s\S]*\b(?:list|checklist|bullets?|bullet\s+points?|tasks?|steps?|todo|to[\s-]?do)\b/.test(l)) return true;
+  if (/^(?:(?:ek|please)\s+)?(?:list|checklist)\s+(?:banao|bana\s*do|bana|likho|likh\s*do)\b/.test(l)) return true;
+  return false;
+}
+
+function detectListFormat(text) {
+  const s = String(text || '').trim();
+  const lines = s.split(/\n+/).map((line) => line.trim()).filter(Boolean);
+  if (lines.length >= 2) {
+    if (lines.every((line) => /^[-*•]\s+\[[ xX]\]\s+/.test(line))) return 'checklist';
+    if (lines.every((line) => /^[-*•]\s+/.test(line))) return 'bullets';
+    if (lines.every((line) => /^\d+[.)]\s+/.test(line))) return 'numbered';
+  }
+  return listFormatFromLead(s.slice(0, 100));
 }
 
 function parseListItems(text) {
   const s = String(text || '').trim();
   if (!s) return [];
   const byLines = s.split(/\n+/).map((line) => line.trim()).filter(Boolean);
-  if (byLines.length >= 2 && byLines.every((line) => /^(?:[-*•]|\d+[.)])\s+/.test(line))) {
+  if (byLines.length >= 2 && byLines.every((line) => /^(?:[-*•]\s+(?:\[[ xX]\]\s+)?|\d+[.)]\s+)/.test(line))) {
     return byLines.map(stripListMarker).filter(Boolean);
   }
   const marker = '(?:\\d+[.)]|(?:one|two|three|four|five|six|seven|eight|nine|ten|first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|ek|do|teen|char|paanch|panch|chhe|saat|aath|nau|das|pehla|pehli|dusra|dusri|teesra|teesri|chautha|chauthi|paanchva|chhatha|saatva|aathva|nauva|dasva|next|then|after that|uske baad|phir|aakhir mein|finally|sabse pehle|pehle)\\b)';
@@ -292,7 +360,10 @@ function parseListItems(text) {
   }
   if (matches.length < 2) return [];
   const lead = s.slice(0, matches[0].index).trim();
-  if (lead && !/^(?:here(?:'s| is)?|my list|list|todo|to do|tasks?|steps?)\b/i.test(lead)) return [];
+  if (lead && !isListLead(lead)) return [];
+  // Two bare number words with no list lead are usually quantities
+  // ("two apples and three oranges"), not an instruction to make a list.
+  if (!lead && matches.length < 3) return [];
   const strong = matches.filter((x) => /^\d+$/.test(x.token) || Object.prototype.hasOwnProperty.call(NUM_WORDS, x.token)).length;
   if (strong < 2) return [];
   const items = [];
@@ -307,6 +378,9 @@ function parseListItems(text) {
 function formatSmartList(text) {
   const items = parseListItems(text);
   if (!items.length) return String(text || '');
+  const format = detectListFormat(text);
+  if (format === 'checklist') return items.map((item) => '- [ ] ' + item).join('\n');
+  if (format === 'bullets') return items.map((item) => '- ' + item).join('\n');
   return items.map((item, i) => (i + 1) + '. ' + item).join('\n');
 }
 
@@ -395,10 +469,12 @@ function cleanText(raw, options) {
   if (o.smartList) s = formatSmartList(s);
   if (o.capitalize) s = capitalizeSentences(s, o.english);
   s = applyDictionary(s, o.dictionary);
-  s = applySnippets(s, o.snippets);
   s = finalTrim(s);
   if (edits.length) s = applyEdits(s, edits);
   if (o.style && o.style !== 'clean') s = applyStyle(s, o.style);
+  // Snippets are expanded last and never trimmed or re-written so their
+  // configured whitespace and content stay exact.
+  if (o.snippets && o.snippets.length) s = applySnippets(s, o.snippets);
 
   return { text: s, enter, edits };
 }
@@ -414,8 +490,12 @@ module.exports = {
   capitalizeSentences,
   applyDictionary,
   applySnippets,
+  protectSnippets,
+  restoreSnippets,
+  extractTrailingEnter,
   parseListItems,
   formatSmartList,
+  detectListFormat,
   applyEdits,
   applyStyle
 };

@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { HelperClient } = require('../src/helper');
+const { HelperClient, parseTarget } = require('../src/helper');
 
 function withFakeProc(client) {
   const writes = [];
@@ -124,9 +124,14 @@ test('commands are encoded on stdin', () => {
   client.cancelArm(true);
   client.cancelArm(false);
   client.paste('héllo ✓');
+  client.paste('terminal text', { ctrlShiftV: true });
   client.copy('clip');
   client.enter();
   client.tab();
+  client.undo();
+  client.cue('start');
+  client.cue('stop');
+  client.cue('bogus');
   const b64 = (s) => Buffer.from(s, 'utf8').toString('base64');
   assert.deepEqual(writes, [
     'SETKEY 162,164\n',
@@ -140,9 +145,13 @@ test('commands are encoded on stdin', () => {
     'CANCELARM 1\n',
     'CANCELARM 0\n',
     'PASTE ' + b64('héllo ✓') + '\n',
+    'PASTE -s ' + b64('terminal text') + '\n',
     'COPY ' + b64('clip') + '\n',
     'ENTER\n',
-    'TAB\n'
+    'TAB\n',
+    'UNDO\n',
+    'CUE start\n',
+    'CUE stop\n'
   ]);
 });
 
@@ -177,4 +186,150 @@ test('restart kills the old helper and schedules a fresh start', async () => {
   assert.equal(client.foreground, null);
   await new Promise((resolve) => setTimeout(resolve, 30));
   assert.equal(client.restartTimer, null);
+});
+
+test('parseTarget accepts the new unit-separator format and the legacy tab format', () => {
+  const b64 = (s) => Buffer.from(s, 'utf8').toString('base64');
+  const modern = b64(['C:\\Apps\\OUTLOOK.EXE', 'OUTLOOK', 'Inbox - Outlook', '4321', '98765'].join('\u001f'));
+  assert.deepEqual(parseTarget(modern), {
+    exe: 'C:\\Apps\\OUTLOOK.EXE',
+    name: 'OUTLOOK',
+    title: 'Inbox - Outlook',
+    pid: 4321,
+    hwnd: 98765
+  });
+  const legacy = b64(['whatsapp.exe', 'WhatsApp', 'Ravi'].join('\t'));
+  assert.deepEqual(parseTarget(legacy), { exe: 'whatsapp.exe', name: 'WhatsApp', title: 'Ravi', pid: 0, hwnd: 0 });
+  assert.equal(parseTarget(''), null);
+  assert.equal(parseTarget('-'), null);
+  assert.equal(parseTarget(b64('\t\t')), null);
+  const longTitle = 'x'.repeat(400);
+  assert.equal(parseTarget(b64('a.exe' + '\u001f' + 'A' + '\u001f' + longTitle)).title.length, 300);
+});
+
+test('DOWN carries a validated target with hwnd and pid', () => {
+  const client = new HelperClient('');
+  const seen = [];
+  client.on('down', (info) => seen.push(info));
+  const encoded = Buffer.from(['notepad.exe', 'Notepad', 'notes.txt', '222', '111'].join('\u001f')).toString('base64');
+  client.onData('DOWN ' + encoded + '\n');
+  assert.deepEqual(seen, [{ exe: 'notepad.exe', name: 'Notepad', title: 'notes.txt', pid: 222, hwnd: 111 }]);
+  assert.deepEqual(client.foreground, { exe: 'notepad.exe', name: 'Notepad', title: 'notes.txt', pid: 222, hwnd: 111 });
+  client.onData('DOWN\n');
+  assert.equal(seen.length, 2);
+  assert.equal(seen[1], undefined);
+  assert.equal(client.foreground, null);
+});
+
+test('TARGET, CURRENT and paste/copy requests settle by request id', async () => {
+  const client = new HelperClient('');
+  const writes = withFakeProc(client);
+  const encoded = Buffer.from(['code.exe', 'Code', 'main.js', '77', '88'].join('\u001f')).toString('base64');
+  const targetPromise = client.target(1000);
+  const currentPromise = client.current(1000);
+  assert.deepEqual(writes, ['TARGET r1\n', 'CURRENT r2\n']);
+  client.onData('TARGET r1 ' + encoded + '\nCURRENT r2\n');
+  const target = await targetPromise;
+  assert.deepEqual(target, { exe: 'code.exe', name: 'Code', title: 'main.js', pid: 77, hwnd: 88 });
+  assert.equal(await currentPromise, null);
+
+  const pastePromise = client.pasteAndWait('hello world', 1000);
+  assert.equal(writes[2], 'PASTE r3 ' + Buffer.from('hello world', 'utf8').toString('base64') + '\n');
+  client.onData('PASTEERR r3 clipboard busy\n');
+  await assert.rejects(pastePromise, /clipboard busy/);
+
+  const copyPromise = client.copyAndWait('clip', 1000);
+  assert.equal(writes[3], 'COPY r4 ' + Buffer.from('clip', 'utf8').toString('base64') + '\n');
+  client.onData('COPIED r4\n');
+  assert.equal(await copyPromise, true);
+
+  const latePaste = client.pasteAndWait('late', 1000);
+  client.onData('PASTED r999\nPASTED r5\n');
+  assert.equal(await latePaste, true);
+  assert.equal(client.pending.size, 0);
+
+  const terminalPaste = client.pasteAndWait('npm test', 1000, { ctrlShiftV: true });
+  assert.equal(writes[5], 'PASTE -s r6 ' + Buffer.from('npm test', 'utf8').toString('base64') + '\n');
+  client.onData('PASTED r6\n');
+  assert.equal(await terminalPaste, true);
+  assert.equal(client.pending.size, 0);
+});
+
+test('FOCUS requests send a strong target and settle true only when focused', async () => {
+  const client = new HelperClient('');
+  const writes = withFakeProc(client);
+  const target = { exe: 'msedge.exe', name: 'Microsoft Edge', title: 'Inbox', pid: 77, hwnd: 88 };
+  const encoded = Buffer.from(['msedge.exe', 'Microsoft Edge', 'Inbox', '77', '88'].join('\u001f')).toString('base64');
+
+  const okPromise = client.focusTarget(target, 1000);
+  assert.deepEqual(writes, ['FOCUS r1 ' + encoded + '\n']);
+  client.onData('FOCUSED r1\n');
+  assert.equal(await okPromise, true);
+
+  const failPromise = client.focusTarget(target, 1000);
+  assert.equal(writes[1], 'FOCUS r2 ' + encoded + '\n');
+  client.onData('FOCUSERR r2 unavailable\n');
+  assert.equal(await failPromise, false);
+  assert.equal(client.pending.size, 0);
+
+  assert.equal(await client.focusTarget({ ...target, hwnd: 0 }, 1000), false);
+  assert.equal(await client.focusTarget(target, 5), null);
+  assert.equal(client.pending.size, 0);
+  assert.equal(await new HelperClient('').focusTarget(target, 5), false);
+});
+
+test('UNDO requests wait for the helper acknowledgement', async () => {
+  const client = new HelperClient('');
+  const writes = withFakeProc(client);
+  const pending = client.undoAndWait(1000);
+  assert.deepEqual(writes, ['UNDO r1\n']);
+  client.onData('UNDONE r1\n');
+  assert.equal(await pending, true);
+  assert.equal(client.pending.size, 0);
+
+  assert.equal(await client.undoAndWait(5), null);
+  assert.equal(client.pending.size, 0);
+  assert.equal(await new HelperClient('').undoAndWait(5), false);
+});
+
+test('legacy no-id paste results still emit events', () => {
+  const client = new HelperClient('');
+  const seen = [];
+  for (const ev of ['pasted', 'copied', 'pasteerr', 'copyerr', 'log']) client.on(ev, (value) => seen.push([ev, value]));
+  client.onData('PASTED\nCOPIED\nPASTEERR clipboard busy\nCOPYERR clipboard busy\n');
+  assert.deepEqual(seen, [
+    ['pasted', undefined],
+    ['copied', undefined],
+    ['pasteerr', 'clipboard busy'],
+    ['log', 'PASTEERR clipboard busy'],
+    ['copyerr', 'clipboard busy'],
+    ['log', 'COPYERR clipboard busy']
+  ]);
+});
+
+test('target, current and copy requests time out as null or helpful errors', async () => {
+  const client = new HelperClient('');
+  withFakeProc(client);
+  assert.equal(await client.target(5), null);
+  assert.equal(await client.current(5), null);
+  assert.equal(client.pending.size, 0);
+  await assert.rejects(() => client.copyAndWait('x', 5), /Copy timed out/);
+  await assert.rejects(() => client.pasteAndWait('x', 5), /Paste timed out/);
+  assert.equal(client.pending.size, 0);
+  const dead = new HelperClient('');
+  assert.equal(await dead.target(5), null);
+  assert.equal(await dead.current(5), null);
+  await assert.rejects(() => dead.pasteAndWait('x', 5), /Voice helper is not running/);
+});
+
+test('stopping the helper resolves lookups to null and rejects actions', async () => {
+  const client = new HelperClient('');
+  withFakeProc(client);
+  const pendingTarget = client.target(5000);
+  const pendingPaste = client.pasteAndWait('x', 5000);
+  client.onData('READY 1\n');
+  client.stop();
+  assert.equal(await pendingTarget, null);
+  await assert.rejects(pendingPaste, /Voice helper stopped/);
+  assert.equal(client.pending.size, 0);
 });

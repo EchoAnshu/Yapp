@@ -14,9 +14,7 @@ $distPath = (Resolve-Path -LiteralPath $Dist).Path
 $unpacked = Join-Path $distPath 'win-unpacked'
 $targets = @(
     (Join-Path $unpacked 'Yapp.exe'),
-    (Join-Path $unpacked 'resources\bin\yapp-helper.exe'),
-    (Join-Path $unpacked 'resources\bin\whisper\whisper-cli.exe'),
-    (Join-Path $unpacked 'resources\bin\whisper\whisper-server.exe')
+    (Join-Path $unpacked 'resources\bin\yapp-helper.exe')
 )
 $targets += Get-ChildItem -LiteralPath $distPath -Filter 'Yapp-*.exe' -File -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName }
 

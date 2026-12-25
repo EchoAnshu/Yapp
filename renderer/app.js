@@ -1,1186 +1,1690 @@
-(function () {
-  'use strict';
+'use strict';
 
-  const api = window.yapp;
-  const $ = (id) => document.getElementById(id);
+const api = window.yapp;
+const $ = (id) => document.getElementById(id);
 
-  const LANG_LABELS = [
-    ['en', 'English'],
-    ['hinglish', 'Hinglish (Hindi + English)'],
-    ['auto', 'Auto-detect'],
-    ['es', 'Spanish'],
-    ['fr', 'French'],
-    ['de', 'German'],
-    ['it', 'Italian'],
-    ['pt', 'Portuguese'],
-    ['nl', 'Dutch'],
-    ['ru', 'Russian'],
-    ['hi', 'Hindi'],
-    ['ja', 'Japanese'],
-    ['ko', 'Korean'],
-    ['zh', 'Chinese']
+const STYLE_OPTIONS = [
+  { value: 'clean', label: 'Clean' },
+  { value: 'email', label: 'Email' },
+  { value: 'chat', label: 'Chat' },
+  { value: 'notes', label: 'Notes' },
+  { value: 'prompt', label: 'Prompt' },
+  { value: 'developer', label: 'Developer' },
+  { value: 'raw', label: 'Raw' }
+];
+
+const TAB_META = {
+  general: ['General', 'Fast dictation that goes wherever you type.'],
+  shortcuts: ['Shortcuts', 'Choose how Yapp starts and stops.'],
+  transcription: ['Transcription', 'Speech-to-text engine, language, and microphone.'],
+  styles: ['Writing Styles', 'Decide how your words are cleaned and shaped.'],
+  dictionary: ['Dictionary', 'Spell names, brands, and jargon your way.'],
+  snippets: ['Snippets', 'Short triggers that expand into exact text.'],
+  history: ['History', 'Your recent dictations, private to this computer.'],
+  about: ['About', 'Small dictation utility for Windows.']
+};
+
+const MODIFIER_ORDER = [
+  'ControlLeft', 'ControlRight', 'ShiftLeft', 'ShiftRight',
+  'AltLeft', 'AltRight', 'MetaLeft', 'MetaRight'
+];
+const MODIFIER_SET = new Set(MODIFIER_ORDER);
+const KEY_LABELS = {
+  ControlLeft: 'Left Ctrl',
+  ControlRight: 'Right Ctrl',
+  ShiftLeft: 'Left Shift',
+  ShiftRight: 'Right Shift',
+  AltLeft: 'Left Alt',
+  AltRight: 'Right Alt',
+  MetaLeft: 'Left Win',
+  MetaRight: 'Right Win',
+  Space: 'Space',
+  Enter: 'Enter',
+  NumpadEnter: 'Num Enter',
+  Tab: 'Tab',
+  Backspace: 'Backspace',
+  Delete: 'Delete',
+  Insert: 'Insert',
+  Home: 'Home',
+  End: 'End',
+  PageUp: 'Page Up',
+  PageDown: 'Page Down',
+  ArrowUp: '↑',
+  ArrowDown: '↓',
+  ArrowLeft: '←',
+  ArrowRight: '→',
+  Backquote: '`',
+  Minus: '-',
+  Equal: '=',
+  BracketLeft: '[',
+  BracketRight: ']',
+  Backslash: '\\',
+  Semicolon: ';',
+  Quote: "'",
+  Comma: ',',
+  Period: '.',
+  Slash: '/',
+  NumpadAdd: 'Num +',
+  NumpadSubtract: 'Num -',
+  NumpadMultiply: 'Num *',
+  NumpadDivide: 'Num /',
+  NumpadDecimal: 'Num .',
+  CapsLock: 'Caps Lock',
+  PrintScreen: 'Print Screen',
+  ScrollLock: 'Scroll Lock',
+  Pause: 'Pause',
+  ContextMenu: 'Menu'
+};
+const CAPTURE_ACTIONS = new Set([
+  'capture-hold', 'capture-command', 'cancel-capture', 'reset-hold', 'reset-command'
+]);
+const THEME_MEDIA = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+
+const app = {
+  initialized: false,
+  settings: null,
+  dictionary: [],
+  snippets: [],
+  instructions: [],
+  history: [],
+  stats: {},
+  chordNames: [],
+  commandChordNames: [],
+  languageOptions: [],
+  mics: [],
+  historyQuery: '',
+  activeTab: 'general',
+  status: null,
+  offline: null,
+  pendingSuggestions: null,
+  commandPreview: null,
+  previewBusy: false,
+  undo: null,
+  undoTimer: 0,
+  version: '',
+  captureTarget: '',
+  captureHeld: new Set(),
+  captureToken: 0,
+  captureChecking: false,
+  holdWarnings: [],
+  noticeDismissed: '',
+  dictSaves: 0,
+  snippetSaves: 0,
+  instructionSaves: 0,
+  toastTimer: 0
+};
+
+function esc(value) {
+  return String(value == null ? '' : value).replace(/[&<>"']/g, (ch) => {
+    if (ch === '&') return '&amp;';
+    if (ch === '<') return '&lt;';
+    if (ch === '>') return '&gt;';
+    if (ch === '"') return '&quot;';
+    return '&#39;';
+  });
+}
+
+function errorMessage(err) {
+  return err && err.message ? err.message : String(err || 'Something went wrong.');
+}
+
+function showToast(message, ms) {
+  const text = String(message == null ? '' : message).trim();
+  if (!text) return;
+  const node = $('toast');
+  node.textContent = text;
+  node.hidden = false;
+  clearTimeout(app.toastTimer);
+  app.toastTimer = setTimeout(() => { node.hidden = true; }, ms || 2800);
+}
+
+function styleLabel(value) {
+  const found = STYLE_OPTIONS.find((item) => item.value === value);
+  return found ? found.label : 'Clean';
+}
+
+function styleOptionsHtml(selected) {
+  return STYLE_OPTIONS.map((item) => `<option value="${item.value}"${item.value === selected ? ' selected' : ''}>${item.label}</option>`).join('');
+}
+
+function keyLabel(code) {
+  if (KEY_LABELS[code]) return KEY_LABELS[code];
+  if (/^F([1-9]|1[0-9]|2[0-4])$/.test(code)) return code;
+  if (/^Key[A-Z]$/.test(code)) return code.slice(3);
+  if (/^Digit[0-9]$/.test(code)) return code.slice(5);
+  if (/^Numpad[0-9]$/.test(code)) return 'Num ' + code.slice(6);
+  return code;
+}
+
+function friendlyKeys(codes) {
+  if (!Array.isArray(codes) || !codes.length) return 'Not set';
+  return codes.map(keyLabel).join(' + ');
+}
+
+function formatBytes(bytes) {
+  const n = Number(bytes) || 0;
+  if (n >= 1024 * 1024 * 1024) return (n / (1024 * 1024 * 1024)).toFixed(2) + ' GB';
+  if (n >= 1024 * 1024) return Math.round(n / (1024 * 1024)) + ' MB';
+  if (n >= 1024) return Math.round(n / 1024) + ' KB';
+  return n + ' B';
+}
+
+function formatHistoryDate(ts) {
+  const d = new Date(ts);
+  if (Number.isNaN(d.getTime())) return '';
+  const now = new Date();
+  const time = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  if (d.toDateString() === now.toDateString()) return 'Today, ' + time;
+  return d.toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+}
+
+function editingWithin(selector) {
+  const active = document.activeElement;
+  return !!(active && active.closest && active.closest(selector));
+}
+
+function openTab(tab, options) {
+  if (!TAB_META[tab]) tab = 'general';
+  if (app.captureTarget) void cancelKeyCapture();
+  app.activeTab = tab;
+  const navButtons = Array.from(document.querySelectorAll('.nav-item'));
+  for (const button of navButtons) {
+    const selected = button.dataset.tab === tab;
+    button.setAttribute('aria-selected', selected ? 'true' : 'false');
+    button.tabIndex = selected ? 0 : -1;
+    if (selected && options && options.focus) button.focus();
+  }
+  for (const panel of document.querySelectorAll('.panel')) {
+    panel.hidden = panel.dataset.panel !== tab;
+  }
+  $('tabTitle').textContent = TAB_META[tab][0];
+  $('tabSubtitle').textContent = TAB_META[tab][1];
+  $('content').scrollTop = 0;
+}
+
+function applyTheme() {
+  const setting = app.settings && app.settings.theme ? app.settings.theme : 'dark';
+  let resolved = setting;
+  if (setting === 'system') resolved = THEME_MEDIA && !THEME_MEDIA.matches ? 'light' : 'dark';
+  if (resolved !== 'light') resolved = 'dark';
+  document.documentElement.dataset.theme = resolved;
+}
+
+function syncSettings() {
+  if (!app.settings) return;
+  for (const el of document.querySelectorAll('[data-setting]')) {
+    const key = el.dataset.setting;
+    const value = app.settings[key];
+    if (el.type === 'checkbox') el.checked = !!value;
+    else if (el.type === 'radio') el.checked = value === el.value;
+    else el.value = value == null ? '' : String(value);
+  }
+}
+
+function applySettingsLocally(next) {
+  if (!next) return;
+  app.settings = next;
+  syncSettings();
+  applyTheme();
+  renderGeneral();
+  renderShortcuts();
+  renderLanguageHint();
+  renderStyleMeta();
+  renderOverrides();
+  renderEngineStatus();
+}
+
+function renderGeneral() {
+  if (!app.settings) return;
+  const s = app.settings;
+  const st = app.status || {};
+  $('factKeys').textContent = friendlyKeys(s.holdKeys);
+  $('factEngine').textContent = s.engine === 'groq' ? 'Groq cloud' : 'Offline whisper.cpp';
+  const effective = st.detectedStyle || s.style;
+  $('factStyle').textContent = styleLabel(effective);
+  const target = st.detectedApp || 'Not detected yet';
+  $('factTarget').textContent = target;
+  $('factTarget').title = st.detectedApp || '';
+  let note = 'The app in front is captured before listening starts so text goes back to the right place.';
+  if (st.detectedApp) {
+    if (st.detectedSource === 'override' && st.detectedLabel) {
+      note = `Override “${st.detectedLabel}” matches — using ${styleLabel(effective)}.`;
+    } else if (st.detectedSource === 'auto' && st.detectedLabel) {
+      note = `${st.detectedLabel} detected${s.appStyles ? ` — using ${styleLabel(effective)}` : ' (app matching is off)'}.`;
+    } else {
+      note = `No app rule matched — using ${styleLabel(effective)}.`;
+    }
+  }
+  $('factTargetNote').textContent = note;
+  $('sideVersion').textContent = app.version ? 'Yapp ' + app.version : 'Yapp';
+  $('aboutVersion').textContent = app.version || '—';
+}
+
+function renderShortcuts() {
+  if (!app.settings) return;
+  const s = app.settings;
+  const st = app.status || {};
+  const capturingHold = app.captureTarget === 'hold';
+  const capturingCommand = app.captureTarget === 'command';
+
+  $('holdKeysDisplay').textContent = capturingHold ? 'Press a key…' : friendlyKeys(s.holdKeys);
+  $('holdCaptureHint').textContent = capturingHold ? 'Press keys · Esc to cancel' : 'Click to change';
+  $('holdCaptureButton').classList.toggle('capturing', capturingHold);
+  $('commandKeysDisplay').textContent = capturingCommand ? 'Press a key…' : friendlyKeys(s.commandKeys);
+  $('commandCaptureHint').textContent = capturingCommand ? 'Press keys · Esc to cancel' : 'Click to change';
+  $('commandCaptureButton').classList.toggle('capturing', capturingCommand);
+  $('cancelCaptureBtn').hidden = !capturingHold;
+  $('cancelCaptureBtn2').hidden = !capturingCommand;
+
+  const warnings = Array.isArray(app.holdWarnings) ? app.holdWarnings : [];
+  $('holdWarnings').hidden = warnings.length === 0;
+  $('holdWarnings').textContent = warnings.join(' ');
+
+  let helperText = '';
+  if (!st.helperReady) helperText = 'Voice helper is not running. Restart Yapp; if it persists, rebuild the helper.';
+  else if (!st.hookOk) helperText = 'The keyboard hook is unavailable. Restart Yapp or check whether another app is blocking it.';
+  else helperText = `${friendlyKeys(s.holdKeys)} is active while Yapp is running.`;
+  $('helperHint').textContent = helperText;
+
+  let commandText = '';
+  if (capturingCommand) commandText = 'Press the keys for the command shortcut. Esc cancels.';
+  else if (!Array.isArray(s.commandKeys) || !s.commandKeys.length) commandText = 'No command shortcut is set. Click the shortcut above to choose one.';
+  else if (!st.helperReady) commandText = 'Waiting for the voice helper before this shortcut can be registered.';
+  else if (st.commandShortcutOk === false) commandText = 'This shortcut could not be registered. Another app may already be using it.';
+  else commandText = `${friendlyKeys(s.commandKeys)} is registered. Select text, or use your last dictation.`;
+  $('commandStatus').textContent = commandText;
+}
+
+function renderLanguageHint() {
+  const code = app.settings ? app.settings.language : '';
+  const item = app.languageOptions.find((entry) => entry.code === code);
+  const hint = $('languageHint');
+  if (!item) {
+    hint.textContent = '';
+    return;
+  }
+  hint.textContent = item.hint || (code === 'en' ? 'English speech.' : `${item.label} speech.`);
+}
+
+function renderLanguageSelect() {
+  const select = $('languageSelect');
+  const list = Array.isArray(app.languageOptions) ? app.languageOptions : [];
+  const plain = [];
+  const groups = new Map();
+  for (const item of list) {
+    if (item.group) {
+      if (!groups.has(item.group)) groups.set(item.group, []);
+      groups.get(item.group).push(item);
+    } else {
+      plain.push(item);
+    }
+  }
+  let html = plain.map((item) => `<option value="${esc(item.code)}">${esc(item.label)}</option>`).join('');
+  for (const [group, items] of groups) {
+    html += `<optgroup label="${esc(group)}">${items.map((item) => `<option value="${esc(item.code)}">${esc(item.label)}</option>`).join('')}</optgroup>`;
+  }
+  select.innerHTML = html;
+  if (app.settings) select.value = app.settings.language;
+  renderLanguageHint();
+}
+
+function renderMicOptions() {
+  const select = $('micSelect');
+  const current = app.settings ? app.settings.micName || '' : '';
+  const seen = new Set();
+  let html = '<option value="">System default</option>';
+  for (const mic of Array.isArray(app.mics) ? app.mics : []) {
+    const name = String(mic && mic.name ? mic.name : '').trim();
+    if (!name || seen.has(name)) continue;
+    seen.add(name);
+    html += `<option value="${esc(name)}">${esc(name)}</option>`;
+  }
+  if (current && !seen.has(current)) html += `<option value="${esc(current)}">${esc(current)} (not connected)</option>`;
+  select.innerHTML = html;
+  select.value = current;
+
+  const hint = $('micHint');
+  if (!Array.isArray(app.mics) || !app.mics.length) {
+    hint.textContent = 'System default microphone. Click Refresh to list devices.';
+  } else if (current && seen.has(current)) {
+    hint.textContent = 'Using this microphone for listening.';
+  } else if (current) {
+    hint.textContent = 'The selected microphone is not connected; Yapp will use the system default.';
+  } else {
+    hint.textContent = 'Using the system default microphone.';
+  }
+}
+
+function renderStyleMeta() {
+  if (!app.settings) return;
+  const s = app.settings;
+  const st = app.status || {};
+  const cloud = st.cloud || { hasKey: false };
+
+  let note;
+  if (s.style === 'raw') {
+    note = 'Raw skips cleanup and AI rewriting. Hinglish → English still uses Groq when Hinglish is selected and a key is saved.';
+  } else if (s.style === 'clean') {
+    note = 'Clean uses local cleanup only; no Groq text request. Hinglish → English still uses Groq when selected.';
+  } else if (!s.cleanup) {
+    note = `${styleLabel(s.style)} needs Clean up dictation turned on for AI rewriting. Without it, Yapp uses local formatting.`;
+  } else if (!s.semantic) {
+    note = `AI rewriting is off. ${styleLabel(s.style)} uses local formatting; turn on Use AI rewriting for one Groq request.`;
+  } else if (!cloud.hasKey) {
+    note = `Add a Groq API key in Transcription to enable AI rewriting for ${styleLabel(s.style)}.`;
+  } else {
+    note = `${styleLabel(s.style)} uses one Groq text request after transcription. If it fails, Yapp keeps a local fallback.`;
+  }
+  $('semanticNote').textContent = note;
+
+  const hint = $('appContextHint');
+  const detected = st.detectedApp || '';
+  const label = st.detectedLabel || '';
+  const source = st.detectedSource || 'manual';
+  if (!s.appStyles) {
+    if (source === 'override' && label) {
+      hint.textContent = `Automatic matching is off, but the override “${label}” still applies here (${styleLabel(st.detectedStyle)}).`;
+    } else {
+      hint.textContent = `Automatic app matching is off. Every app without an override uses ${styleLabel(s.style)}.`;
+    }
+  } else if (source === 'auto' && label) {
+    hint.textContent = `Detected ${label}${detected ? ' in ' + detected : ''}. Using ${styleLabel(st.detectedStyle)}.`;
+  } else if (source === 'override' && label) {
+    hint.textContent = `Override “${label}” matches${detected ? ' ' + detected : ''}. Using ${styleLabel(st.detectedStyle)}.`;
+  } else if (detected) {
+    hint.textContent = `No built-in match for ${detected}. Using the manual style, ${styleLabel(s.style)}.`;
+  } else {
+    hint.textContent = `Use dictation in another app once to see what is detected. Until then, the manual style ${styleLabel(s.style)} is used.`;
+  }
+}
+
+function renderOverrides() {
+  if (!app.settings) return;
+  const list = Array.isArray(app.settings.appOverrides) ? app.settings.appOverrides : [];
+  $('overrideList').innerHTML = list.map((rule, index) => (
+    `<div class="edit-row override-row">` +
+      `<span class="edit-key" title="${esc(rule.app)}">${esc(rule.app)}</span>` +
+      `<select data-override-index="${index}" aria-label="Style for ${esc(rule.app)}">${styleOptionsHtml(rule.style)}</select>` +
+      `<button class="btn ghost small" type="button" data-action="remove-override" data-index="${index}">Remove</button>` +
+    `</div>`
+  )).join('');
+  $('overrideWarning').textContent = list.length
+    ? 'Overrides win over automatic matching and the manual style.'
+    : 'Use a process name like notion.exe, or part of a window title.';
+}
+
+function renderEngineStatus() {
+  if (!app.settings) return;
+  const s = app.settings;
+  const st = app.status || {};
+  const cloud = st.cloud || { hasKey: false };
+  const pill = $('enginePill');
+  pill.classList.remove('good', 'warn', 'bad');
+  if (s.engine === 'groq') {
+    if (st.engineReady) {
+      pill.textContent = 'Ready';
+      pill.classList.add('good');
+    } else if (cloud.hasKey) {
+      pill.textContent = 'Key unreadable';
+      pill.classList.add('bad');
+    } else {
+      pill.textContent = 'API key needed';
+      pill.classList.add('warn');
+    }
+  } else if (st.engineReady) {
+    pill.textContent = 'Ready';
+    pill.classList.add('good');
+  } else {
+    pill.textContent = 'Not installed';
+    pill.classList.add('warn');
+  }
+
+  const keyState = $('groqKeyState');
+  keyState.textContent = cloud.hasKey ? 'Saved, encrypted' : 'Not saved';
+  keyState.classList.toggle('good', !!cloud.hasKey);
+  $('clearGroqBtn').disabled = !cloud.hasKey;
+  $('groqKeyInput').placeholder = cloud.hasKey ? 'Paste a new key to replace…' : 'gsk_…';
+}
+
+function setGroqTestStatus(message, state) {
+  const node = $('groqKeyTestStatus');
+  if (!node) return;
+  node.className = 'hint key-test-status' + (state ? ' ' + state : '');
+  node.textContent = message || 'Test a pasted or saved key with one tiny Groq request before using it.';
+}
+
+function renderOffline() {
+  const o = app.offline;
+  const pill = $('offlinePill');
+  const list = $('offlineList');
+  const progress = $('offlineProgress');
+  const errorBox = $('offlineError');
+  const cancelBtn = $('offlineCancelBtn');
+  const removeBtn = $('offlineRemoveBtn');
+  pill.className = 'pill';
+
+  if (!o) {
+    pill.textContent = 'Optional';
+    list.innerHTML = '<p class="hint">Offline storage is not available.</p>';
+    errorBox.hidden = true;
+    errorBox.textContent = '';
+    progress.hidden = true;
+    cancelBtn.hidden = true;
+    cancelBtn.disabled = true;
+    removeBtn.disabled = true;
+    $('offlinePath').textContent = '';
+    return;
+  }
+
+  const models = o.models || {};
+  const en = models.en || {};
+  const multi = models.multi || {};
+  const anyInstalled = !!(o.engineInstalled || en.installed || multi.installed);
+  if (o.busy) {
+    pill.textContent = 'Downloading…';
+    pill.classList.add('warn');
+  } else if (o.error) {
+    pill.textContent = 'Check download';
+    pill.classList.add('bad');
+  } else if (o.engineInstalled && en.installed && multi.installed) {
+    pill.textContent = 'Ready';
+    pill.classList.add('good');
+  } else if (anyInstalled) {
+    pill.textContent = 'Partial';
+    pill.classList.add('warn');
+  } else {
+    pill.textContent = 'Optional';
+  }
+
+  const engineDesc = o.engineInstalled
+    ? `whisper.cpp Windows x64 runtime · ${formatBytes(o.engineBytes)} on disk`
+    : 'whisper.cpp Windows x64 runtime · downloads on demand';
+  const engineMeta = o.engineInstalled
+    ? '<span class="pill good">Installed</span>'
+    : `<button class="btn small" type="button" data-action="offline-engine"${o.busy ? ' disabled' : ''}>Download</button>`;
+  const rows = [
+    `<div class="offline-row"><div><strong>Offline engine</strong><em>${esc(engineDesc)}</em></div><div class="offline-meta">${engineMeta}</div></div>`
   ];
+  for (const key of ['en', 'multi']) {
+    const model = models[key];
+    if (!model) continue;
+    const desc = `${model.hint || ''}${model.hint ? ' · ' : ''}${formatBytes(model.bytes)}`;
+    const meta = model.installed
+      ? '<span class="pill good">Installed</span>'
+      : `<button class="btn small" type="button" data-action="offline-model" data-model="${esc(key)}"${o.busy ? ' disabled' : ''}>Download</button>`;
+    rows.push(
+      `<div class="offline-row"><div><strong>${esc(model.label || key)}</strong><em>${esc(desc)}</em></div><div class="offline-meta">${meta}</div></div>`
+    );
+  }
+  list.innerHTML = rows.join('');
 
-  const PAIR_DEFS = {
-    dictionary: {
-      keys: ['from', 'to'],
-      labels: ['Heard as', 'Write as'],
-      placeholders: ['Heard as… e.g. “yap”', 'Write as… e.g. “Yapp”'],
-      max: [80, 400]
-    },
-    snippets: {
-      keys: ['trigger', 'text'],
-      labels: ['Trigger', 'Text'],
-      placeholders: ['Trigger… e.g. “my email”', 'Text to insert…'],
-      max: [80, 2000]
+  if (o.busy && o.task) {
+    const task = o.task;
+    const received = Number(task.received) || 0;
+    const total = Number(task.total) || 0;
+    const label = task.label || 'Offline download';
+    progress.hidden = false;
+    if (total > 0) {
+      const pct = Math.max(0, Math.min(100, Math.round(Number(task.pct) || (received / total) * 100)));
+      $('offlineProgressLabel').textContent = `${label} · ${formatBytes(received)} of ${formatBytes(total)}`;
+      $('offlineProgressPct').textContent = pct + '%';
+      $('offlineProgressBar').style.width = pct + '%';
+    } else {
+      $('offlineProgressLabel').textContent = `${label} · ${formatBytes(received)} downloaded`;
+      $('offlineProgressPct').textContent = '';
+      $('offlineProgressBar').style.width = '0%';
     }
-  };
+  } else {
+    progress.hidden = true;
+    $('offlineProgressBar').style.width = '0%';
+  }
 
-  const STYLE_OPTIONS = [
-    ['clean', 'Clean'],
-    ['email', 'Email'],
-    ['chat', 'Chat'],
-    ['notes', 'Notes'],
-    ['prompt', 'AI prompt'],
-    ['developer', 'Developer'],
-    ['raw', 'Raw']
+  const error = o.error || '';
+  errorBox.hidden = !error;
+  errorBox.textContent = error;
+
+  cancelBtn.hidden = !o.busy;
+  cancelBtn.disabled = !o.busy;
+  removeBtn.disabled = !!o.busy || !anyInstalled;
+  $('offlinePath').textContent = o.dir ? `Storage: ${o.dir}` : '';
+}
+
+function applyOffline(status) {
+  if (!status || typeof status !== 'object') return;
+  app.offline = status;
+  renderOffline();
+}
+
+function renderDictionary() {
+  const list = Array.isArray(app.dictionary) ? app.dictionary : [];
+  $('dictEmpty').hidden = list.length > 0;
+  $('dictList').innerHTML = list.map((item, index) => (
+    `<div class="edit-row dict-row">` +
+      `<input type="text" value="${esc(item.from)}" data-field="from" maxlength="80" aria-label="Heard as">` +
+      `<input type="text" value="${esc(item.to)}" data-field="to" maxlength="400" aria-label="Write as">` +
+      `<button class="btn ghost small" type="button" data-action="remove-dictionary" data-index="${index}" aria-label="Remove ${esc(item.from)}">Remove</button>` +
+    `</div>`
+  )).join('');
+}
+
+function renderSnippets() {
+  const list = Array.isArray(app.snippets) ? app.snippets : [];
+  $('snippetEmpty').hidden = list.length > 0;
+  $('snippetList').innerHTML = list.map((item, index) => (
+    `<div class="edit-row snippet-row">` +
+      `<input type="text" value="${esc(item.trigger)}" data-field="trigger" maxlength="80" aria-label="Trigger">` +
+      `<textarea rows="2" data-field="text" maxlength="2000" aria-label="Snippet text">${esc(item.text)}</textarea>` +
+      `<button class="btn ghost small" type="button" data-action="remove-snippet" data-index="${index}" aria-label="Remove ${esc(item.trigger)}">Remove</button>` +
+    `</div>`
+  )).join('');
+}
+
+function renderInstructions() {
+  const list = Array.isArray(app.instructions) ? app.instructions : [];
+  $('instructionEmpty').hidden = list.length > 0;
+  $('instructionList').innerHTML = list.map((item, index) => (
+    `<div class="edit-row instruction-row">` +
+      `<input type="text" value="${esc(item.label)}" data-field="label" maxlength="40" aria-label="Instruction label">` +
+      `<textarea rows="2" data-field="text" maxlength="500" aria-label="Instruction text">${esc(item.text)}</textarea>` +
+      `<button class="btn ghost small" type="button" data-action="remove-instruction" data-index="${index}" aria-label="Remove ${esc(item.label)}">Remove</button>` +
+    `</div>`
+  )).join('');
+}
+
+function renderStats() {
+  const stats = app.stats || {};
+  const number = (value) => (Number(value) || 0).toLocaleString();
+  const saved = (minutes) => {
+    const m = Math.max(0, Number(minutes) || 0);
+    if (m >= 60) {
+      const hours = Math.floor(m / 60);
+      const rest = Math.round(m % 60);
+      return rest ? `${hours}h ${rest}m` : `${hours}h`;
+    }
+    return `${Math.round(m)} min`;
+  };
+  const cells = [
+    [number(stats.wordsToday), 'Words today'],
+    [number(stats.dictationsToday), 'Dictations today'],
+    [number(stats.wordsWeek), 'Words this week'],
+    [saved(stats.savedMinutes), 'Time saved (est.)']
   ];
+  $('statsRow').innerHTML = cells.map(([value, label]) => (
+    `<div class="stat"><b>${esc(value)}</b><span>${esc(label)}</span></div>`
+  )).join('');
+}
 
-  const KEY_TARGETS = {
-    talk: {
-      capture: 'keys-capture',
-      chord: 'keys-chord',
-      change: 'keys-change',
-      hint: 'keys-hint',
-      setting: 'holdKeys',
-      defaultHint: 'Click Change, hold the keys you want, then let go. Esc cancels.',
-      captureHint: 'Hold the keys you want, then let go. Esc cancels.'
-    },
-    command: {
-      capture: 'cmd-keys-capture',
-      chord: 'cmd-keys-chord',
-      change: 'cmd-keys-change',
-      hint: 'cmd-keys-hint',
-      setting: 'commandKeys',
-      defaultHint: 'Select text in any app, press this shortcut, then say what to do with it. Falls back to your last dictation.',
-      captureHint: 'Hold a modifier plus one key (for example Ctrl + Shift + M), then let go. Esc cancels.'
-    }
-  };
-
-  const LIVE_PHASES = ['starting', 'recording', 'locked', 'stopping'];
-  const BARS = 36;
-
-  const app = {
-    status: null,
-    data: null,
-    last: null,
-    version: '',
-    dataFile: '',
-    mics: [],
-    tab: 'studio',
-    wordsDirty: false,
-    drafts: { dictionary: [], snippets: [] },
-    appRules: [],
-    appRulesDirty: false,
-    historyQuery: '',
-    clearArmed: false,
-    clearTimer: 0,
-    capturing: false,
-    capturingTarget: '',
-    captureCodes: [],
-    pressed: new Set(),
-    phaseSince: 0,
-    ticker: 0,
-    levels: new Float32Array(BARS),
-    meterRaf: 0
-  };
-
-  /* ---------- small helpers ---------- */
-
-  function el(tag, className, text) {
-    const node = document.createElement(tag);
-    if (className) node.className = className;
-    if (text != null) node.textContent = text;
-    return node;
+function renderHistory() {
+  const all = Array.isArray(app.history) ? app.history : [];
+  const query = app.historyQuery.trim().toLowerCase();
+  const list = query
+    ? all.filter((entry) => {
+      const out = String(entry && entry.out ? entry.out : '').toLowerCase();
+      const raw = String(entry && entry.raw ? entry.raw : '').toLowerCase();
+      return out.includes(query) || raw.includes(query);
+    })
+    : all;
+  const clearButton = document.querySelector('[data-action="clear-history"]');
+  if (clearButton) clearButton.disabled = all.length === 0;
+  const box = $('historyList');
+  if (!list.length) {
+    box.innerHTML = all.length
+      ? `<p class="hint">No history matches “${esc(app.historyQuery.trim())}”.</p>`
+      : '<p class="hint">No dictations yet. Your finished dictations will appear here.</p>';
+    return;
   }
+  box.innerHTML = list.map((entry) => {
+    const mode = entry.mode === 'raw' ? 'Raw' : entry.mode === 'command' ? 'Command' : 'Clean';
+    const out = String(entry.out || '');
+    const raw = String(entry.raw || '');
+    const words = Number(entry.words) || 0;
+    const seconds = Number(entry.secs) > 0 ? `${Math.round(Number(entry.secs))}s` : '';
+    const meta = [formatHistoryDate(entry.t), `${words} ${words === 1 ? 'word' : 'words'}`, seconds].filter(Boolean).join(' · ');
+    const id = esc(entry.id);
+    const details = raw && raw !== out
+      ? `<details><summary>Original transcript</summary><div class="history-raw">${esc(raw)}</div></details>`
+      : '';
+    return (
+      `<article class="history-item">` +
+        `<div class="history-top">` +
+          `<span class="pill">${esc(mode)}</span>` +
+          `<span class="history-meta">${esc(meta)}</span>` +
+          `<div class="history-actions">` +
+            `<button class="btn ghost small" type="button" data-action="copy-history" data-id="${id}"${out ? '' : ' disabled'}>Copy</button>` +
+            `<button class="btn ghost small" type="button" data-action="delete-history" data-id="${id}">Delete</button>` +
+          `</div>` +
+        `</div>` +
+        `<p class="history-out">${esc(out)}</p>` +
+        details +
+      `</article>`
+    );
+  }).join('');
+}
 
-  function isLivePhase(phase) {
-    return LIVE_PHASES.includes(phase);
+function renderSuggestions(payload) {
+  const data = payload && typeof payload === 'object' && Array.isArray(payload.items) ? payload : null;
+  app.pendingSuggestions = data;
+  const bar = $('suggestionBar');
+  if (!data || !data.items.length) {
+    bar.hidden = true;
+    $('suggestionList').innerHTML = '';
+    return;
   }
+  bar.hidden = false;
+  $('suggestionList').innerHTML = data.items.map((item, index) => (
+    `<label class="suggestion-option">` +
+      `<input type="checkbox" data-suggestion-index="${index}" checked>` +
+      `<span>${esc(item.from)} <em>→</em> ${esc(item.to)}</span>` +
+    `</label>`
+  )).join('');
+}
 
-  function basename(file) {
-    return String(file || '').split(/[\\/]/).pop();
+function renderCommandPreview(payload, options) {
+  const data = payload && typeof payload === 'object' && payload.id && typeof payload.text === 'string' ? payload : null;
+  const bar = $('commandPreviewBar');
+  const area = $('commandPreviewText');
+  const previousId = app.commandPreview ? app.commandPreview.id : '';
+  app.commandPreview = data;
+  if (!data) {
+    bar.hidden = true;
+    area.value = '';
+    $('commandPreviewTitle').textContent = 'Review rewrite';
+    $('commandPreviewMeta').textContent = '';
+    $('commandPreviewNote').textContent = '';
+    $('commandPreviewDest').textContent = '';
+    return;
   }
+  const changed = previousId !== data.id;
+  $('commandPreviewTitle').textContent = data.instruction || 'Review rewrite';
+  $('commandPreviewMeta').textContent = data.label
+    ? 'Saved · ' + data.label
+    : (data.selected ? 'Selected text' : 'Last dictation');
+  const sourceLabel = data.selected ? 'selected text' : 'your last dictation';
+  const where = data.app ? ' in ' + data.app : '';
+  $('commandPreviewNote').textContent =
+    `From ${sourceLabel}${where} (${Number(data.sourceLength) || 0} characters). Edit it if needed, then insert.`;
+  $('commandPreviewDest').textContent = data.app
+    ? 'Inserts into ' + data.app
+    : 'Inserts into the captured app if it is still in front.';
+  if (changed || (options && options.force)) area.value = data.text;
+  bar.hidden = false;
+  if (changed) area.focus();
+}
 
-  function formatTime(t) {
-    const d = new Date(t);
-    const now = new Date();
-    const time = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-    if (d.toDateString() === now.toDateString()) return time;
-    return d.toLocaleDateString([], { month: 'short', day: 'numeric' }) + ', ' + time;
+function setPreviewBusy(busy) {
+  app.previewBusy = !!busy;
+  const bar = $('commandPreviewBar');
+  if (!bar) return;
+  for (const button of bar.querySelectorAll('button[data-action]')) button.disabled = !!busy;
+}
+
+function renderUndo(payload) {
+  clearTimeout(app.undoTimer);
+  app.undoTimer = 0;
+  const data = payload && typeof payload === 'object' && Number(payload.expiresAt) > Date.now() ? payload : null;
+  app.undo = data;
+  const bar = $('undoBar');
+  if (!bar) return;
+  if (!data) {
+    bar.hidden = true;
+    return;
   }
+  bar.hidden = false;
+  app.undoTimer = setTimeout(() => {
+    app.undoTimer = 0;
+    renderUndo(null);
+  }, Math.max(0, Number(data.expiresAt) - Date.now()));
+}
 
-  function formatMinutes(min) {
-    if (min >= 60) {
-      const h = Math.floor(min / 60);
-      const m = Math.round(min % 60);
-      return h + 'h ' + String(m).padStart(2, '0') + 'm';
-    }
-    if (min >= 1) return Math.round(min) + 'm';
-    if (min > 0.05) return '<1m';
-    return '0m';
+function renderNotice() {
+  const bar = $('noticeBar');
+  const message = app.status && app.status.lastError ? String(app.status.lastError) : '';
+  if (!message || app.noticeDismissed === message) {
+    bar.hidden = true;
+    $('noticeText').textContent = '';
+    return;
   }
+  $('noticeText').textContent = message;
+  bar.hidden = false;
+}
 
-  function flash(button, label) {
-    if (!button.dataset.originalLabel) button.dataset.originalLabel = button.textContent;
-    button.textContent = label;
-    window.clearTimeout(Number(button.dataset.flashTimer || 0));
-    button.dataset.flashTimer = String(window.setTimeout(() => {
-      button.textContent = button.dataset.originalLabel;
-    }, 1300));
+function renderTalk() {
+  const status = app.status || {};
+  const phase = status.phase || 'idle';
+  const active = phase === 'starting' || phase === 'recording' || phase === 'locked';
+  const working = phase === 'stopping' || phase === 'processing';
+  const button = $('talkButton');
+  const label = $('talkLabel');
+
+  if (phase === 'starting') label.textContent = 'Cancel';
+  else if (phase === 'recording' || phase === 'locked') label.textContent = 'Stop listening';
+  else if (working) label.textContent = 'Working…';
+  else label.textContent = 'Start dictating';
+  button.disabled = working;
+  button.setAttribute('aria-pressed', active ? 'true' : 'false');
+  button.setAttribute('aria-label', phase === 'starting' || phase === 'recording' || phase === 'locked' ? 'Stop dictation' : 'Start dictation');
+  $('talkKbd').textContent = app.settings ? friendlyKeys(app.settings.holdKeys) : 'F8';
+
+  const pill = $('dictationStatePill');
+  pill.classList.remove('good', 'warn', 'bad');
+  if (phase === 'starting') {
+    pill.textContent = 'Starting';
+    pill.classList.add('warn');
+  } else if (phase === 'recording') {
+    pill.textContent = 'Listening';
+    pill.classList.add('good');
+  } else if (phase === 'locked') {
+    pill.textContent = 'Listening · hands-free';
+    pill.classList.add('good');
+  } else if (phase === 'stopping') {
+    pill.textContent = 'Finishing';
+    pill.classList.add('warn');
+  } else if (phase === 'processing') {
+    pill.textContent = 'Working';
+    pill.classList.add('warn');
+  } else if (status.engineReady && status.helperReady) {
+    pill.textContent = 'Ready';
+    pill.classList.add('good');
+  } else {
+    pill.textContent = 'Setup needed';
+    pill.classList.add('warn');
   }
+}
 
-  function setChord(container, names) {
-    container.textContent = '';
-    if (!names || !names.length) {
-      container.textContent = '—';
+function renderSidebarStatus() {
+  const status = app.status || {};
+  const phase = status.phase || 'idle';
+  const dot = $('statusDot');
+  dot.className = 'status-dot';
+  let text = 'Starting…';
+  if (phase === 'starting') {
+    text = 'Opening microphone…';
+    dot.classList.add('busy');
+  } else if (phase === 'recording' || phase === 'locked') {
+    text = (status.locked || phase === 'locked') ? 'Listening (hands-free)…' : 'Listening…';
+    dot.classList.add('busy');
+  } else if (phase === 'stopping') {
+    text = 'Finishing transcription…';
+    dot.classList.add('busy');
+  } else if (phase === 'processing') {
+    text = 'Transcribing…';
+    dot.classList.add('busy');
+  } else if (!status.helperReady) {
+    text = 'Voice helper not running';
+    dot.classList.add('error');
+  } else if (!status.hookOk) {
+    text = 'Keyboard hook unavailable';
+    dot.classList.add('error');
+  } else if (!status.engineReady) {
+    text = 'Setup needed in Transcription';
+    dot.classList.add('error');
+  } else {
+    text = `Ready · ${app.settings ? friendlyKeys(app.settings.holdKeys) : 'F8'}`;
+    dot.classList.add('ok');
+  }
+  $('statusText').textContent = text;
+  $('statusText').title = text;
+  const meter = $('levelMeter');
+  if (phase !== 'recording' && phase !== 'locked') {
+    meter.classList.remove('active');
+    $('levelBar').style.width = '0%';
+  }
+}
+
+function applyStatus(status) {
+  if (!status || typeof status !== 'object') return;
+  const previous = app.status;
+  app.status = status;
+  if (status.offline) {
+    app.offline = status.offline;
+    renderOffline();
+  }
+  if (previous && previous.phase === 'idle' && status.phase !== 'idle') app.noticeDismissed = '';
+  renderNotice();
+  renderTalk();
+  renderSidebarStatus();
+  renderEngineStatus();
+  renderShortcuts();
+  renderGeneral();
+  renderStyleMeta();
+}
+
+function applyData(data) {
+  if (!data || typeof data !== 'object') return;
+  if (data.settings) app.settings = data.settings;
+  app.chordNames = Array.isArray(data.chordNames) ? data.chordNames : [];
+  app.commandChordNames = Array.isArray(data.commandChordNames) ? data.commandChordNames : [];
+  if (!app.dictSaves && Array.isArray(data.dictionary)) app.dictionary = data.dictionary;
+  if (!app.snippetSaves && Array.isArray(data.snippets)) app.snippets = data.snippets;
+  if (!app.instructionSaves && Array.isArray(data.instructions)) app.instructions = data.instructions;
+  app.history = Array.isArray(data.history) ? data.history : [];
+  app.stats = data.stats || {};
+
+  syncSettings();
+  applyTheme();
+  renderGeneral();
+  renderShortcuts();
+  renderLanguageHint();
+  renderStyleMeta();
+  renderOverrides();
+  renderEngineStatus();
+  renderOffline();
+  if (!app.dictSaves && !editingWithin('#dictList')) renderDictionary();
+  if (!app.snippetSaves && !editingWithin('#snippetList')) renderSnippets();
+  if (!app.instructionSaves && !editingWithin('#instructionList')) renderInstructions();
+  renderStats();
+  renderHistory();
+}
+
+async function saveSettingsPatch(patch) {
+  try {
+    const next = await api.setSettings(patch);
+    if (next) applySettingsLocally(next);
+    return next;
+  } catch (err) {
+    showToast(errorMessage(err));
+    syncSettings();
+    return null;
+  }
+}
+
+async function saveDictionaryList(list, options) {
+  const force = !!(options && options.force);
+  app.dictSaves += 1;
+  try {
+    const saved = await api.setDictionary(list);
+    app.dictionary = Array.isArray(saved) ? saved : list;
+    if (force || (!editingWithin('#dictList') && app.dictSaves === 1)) renderDictionary();
+  } catch (err) {
+    showToast(errorMessage(err));
+    if (force || !editingWithin('#dictList')) renderDictionary();
+  } finally {
+    app.dictSaves = Math.max(0, app.dictSaves - 1);
+  }
+}
+
+async function saveSnippetList(list, options) {
+  const force = !!(options && options.force);
+  app.snippetSaves += 1;
+  try {
+    const saved = await api.setSnippets(list);
+    app.snippets = Array.isArray(saved) ? saved : list;
+    if (force || (!editingWithin('#snippetList') && app.snippetSaves === 1)) renderSnippets();
+  } catch (err) {
+    showToast(errorMessage(err));
+    if (force || !editingWithin('#snippetList')) renderSnippets();
+  } finally {
+    app.snippetSaves = Math.max(0, app.snippetSaves - 1);
+  }
+}
+
+async function saveInstructionList(list, options) {
+  const force = !!(options && options.force);
+  app.instructionSaves += 1;
+  try {
+    const saved = await api.setInstructions(list);
+    app.instructions = Array.isArray(saved) ? saved : list;
+    if (force || (!editingWithin('#instructionList') && app.instructionSaves === 1)) renderInstructions();
+  } catch (err) {
+    showToast(errorMessage(err));
+    if (force || !editingWithin('#instructionList')) renderInstructions();
+  } finally {
+    app.instructionSaves = Math.max(0, app.instructionSaves - 1);
+  }
+}
+
+async function updateHoldWarnings() {
+  if (!app.settings) return;
+  try {
+    const result = await api.checkKeys(app.settings.holdKeys);
+    app.holdWarnings = result && Array.isArray(result.warnings) ? result.warnings : [];
+  } catch {
+    app.holdWarnings = [];
+  }
+  renderShortcuts();
+}
+
+async function startKeyCapture(target) {
+  if (app.captureTarget === target) {
+    await cancelKeyCapture();
+    return;
+  }
+  const switching = !!app.captureTarget;
+  app.captureToken += 1;
+  app.captureChecking = false;
+  app.captureTarget = target;
+  app.captureHeld.clear();
+  if (!switching) {
+    try {
+      await api.captureKeys(true);
+    } catch (err) {
+      app.captureTarget = '';
+      app.captureHeld.clear();
+      renderShortcuts();
+      showToast(errorMessage(err));
       return;
     }
-    names.forEach((name, index) => {
-      if (index > 0) container.append(el('span', 'chip-plus', '+'));
-      container.append(el('span', 'chip', name));
-    });
   }
+  renderShortcuts();
+}
 
-  /* ---------- theme ---------- */
-
-  function effectiveTheme() {
-    const theme = app.data ? app.data.settings.theme : 'light';
-    if (theme === 'system') {
-      return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-    }
-    return theme;
+async function cancelKeyCapture() {
+  if (!app.captureTarget) return;
+  app.captureToken += 1;
+  app.captureChecking = false;
+  app.captureTarget = '';
+  app.captureHeld.clear();
+  try {
+    await api.captureKeys(false);
+  } catch (err) {
+    showToast(errorMessage(err));
   }
+  renderShortcuts();
+}
 
-  function applyTheme() {
-    const theme = app.data ? app.data.settings.theme : 'light';
-    document.documentElement.dataset.theme = effectiveTheme();
-    document.querySelectorAll('#theme-seg button').forEach((btn) => {
-      const on = btn.dataset.theme === theme;
-      btn.classList.toggle('is-active', on);
-      btn.setAttribute('aria-pressed', on ? 'true' : 'false');
-    });
-    startMeter();
+async function commitKeyCapture(chord) {
+  if (!app.captureTarget || app.captureChecking) return;
+  const target = app.captureTarget;
+  if (chord.length > 3) {
+    showToast('Use up to three keys, including modifiers.');
+    return;
   }
-
-  /* ---------- tabs ---------- */
-
-  function setTab(tab) {
-    app.tab = tab;
-    document.querySelectorAll('.tab').forEach((btn) => {
-      const on = btn.dataset.tab === tab;
-      btn.classList.toggle('is-active', on);
-      btn.setAttribute('aria-selected', on ? 'true' : 'false');
-    });
-    document.querySelectorAll('.view').forEach((view) => {
-      const on = view.id === 'view-' + tab;
-      view.classList.toggle('is-active', on);
-      view.hidden = !on;
-    });
-    startMeter();
+  if (target === 'hold' && chord.every((code) => MODIFIER_SET.has(code))) {
+    showToast('Include a letter, number, F-key, or other main key.');
+    return;
   }
-
-  function bindTabs() {
-    document.querySelectorAll('.tab').forEach((btn) => {
-      btn.addEventListener('click', () => setTab(btn.dataset.tab));
-    });
-    document.querySelectorAll('[data-goto]').forEach((btn) => {
-      btn.addEventListener('click', () => setTab(btn.dataset.goto));
-    });
-  }
-
-  /* ---------- status, pad, chord ---------- */
-
-  function styleLabel(style) {
-    const found = STYLE_OPTIONS.find((item) => item[0] === style);
-    return found ? found[1] : 'Clean';
-  }
-
-  function renderCommandHint() {
-    const def = KEY_TARGETS.command;
-    const hint = $(def.hint);
-    if (!hint || !app.data) return;
-    if (app.capturing && app.capturingTarget === 'command') return;
-    if (!app.data.commandChordNames || !app.data.commandChordNames.length) {
-      hint.textContent = 'No command shortcut set — choose a modifier plus one key that does not contain your talk keys.';
-      hint.classList.add('is-bad');
-      return;
-    }
-    if (app.status && app.status.commandShortcutOk === false) {
-      hint.textContent = 'This shortcut could not be registered — choose another combination. ' + def.defaultHint;
-      hint.classList.add('is-bad');
-      return;
-    }
-    hint.textContent = def.defaultHint;
-    hint.classList.remove('is-bad');
-  }
-
-  function renderChord() {
-    if (!app.data) return;
-    const names = app.data.chordNames || [];
-    setChord($('studio-chord'), names);
-    $('status-key').textContent = names.join(' + ');
-    for (const target of Object.keys(KEY_TARGETS)) {
-      const def = KEY_TARGETS[target];
-      if (app.capturing && app.capturingTarget === target) continue;
-      setChord($(def.chord), target === 'command' ? app.data.commandChordNames || [] : names);
-    }
-    renderCommandHint();
-  }
-
-  function renderDetectedApp() {
-    const hint = $('detected-app-hint');
-    if (!hint || !app.data) return;
-    const s = app.status;
-    if (!s || !s.detectedApp) {
-      hint.textContent = 'Detected app: none yet — use another app once; the last app outside Yapp is remembered.';
-      return;
-    }
-    if (app.data.settings.appStyles) {
-      hint.textContent = 'Detected app: ' + s.detectedApp + ' → ' + styleLabel(s.detectedStyle);
-    } else {
-      hint.textContent = 'Detected app: ' + s.detectedApp + ' (automatic matching is off; manual style: ' + styleLabel(app.data.settings.style) + ')';
-    }
-  }
-
-  function isCloud(s) {
-    return !!(s && s.cloud && s.cloud.mode === 'groq');
-  }
-
-  function languageHint(lang) {
-    if (lang === 'hinglish') return 'Hindi and English, written in Roman letters.';
-    if (lang === 'auto') return 'Auto-detect can return Hindi in Devanagari. Choose Hinglish to always get Roman letters.';
-    if (lang === 'hi') return 'Hindi, written in Devanagari. Choose Hinglish for Roman letters.';
-    return '';
-  }
-
-  function renderStatus() {
-    const s = app.status;
-    if (!s || !app.data) return;
-    const chord = app.data.chordNames.join(' + ');
-    let text = 'Ready — hold ' + chord;
-    let tone = 'is-ok';
-
-    if (!s.helperReady) {
-      text = s.micError || 'Voice helper is not running';
-      tone = 'is-warn';
-    } else if (!s.hookOk) {
-      text = 'Global talk keys unavailable — use the talk pad';
-      tone = 'is-warn';
-    } else if (!s.engineReady) {
-      if (isCloud(s)) {
-        text = s.cloud.hasKey
-          ? 'Groq key could not be read — re-enter it in Settings'
-          : 'Add your Groq API key in Settings to start dictating';
-      } else {
-        const lang = app.data.settings.language;
-        text =
-          lang === 'en' || lang === 'auto'
-            ? 'Speech engine not found — run "npm run setup"'
-            : 'Model for this language is missing — run "npm run setup -- -Model small"';
-      }
-      tone = 'is-warn';
-    } else if (s.phase === 'starting') {
-      text = 'Opening microphone…';
-      tone = 'is-live';
-    } else if (s.phase === 'recording') {
-      text = 'Listening — release to finish';
-      tone = 'is-live';
-    } else if (s.phase === 'locked') {
-      text = 'Listening hands-free — tap the keys or the pad to finish';
-      tone = 'is-live';
-    } else if (s.phase === 'stopping') {
-      text = 'Finishing…';
-      tone = 'is-live';
-    } else if (s.phase === 'processing') {
-      text = s.queued > 1 ? 'Transcribing — ' + s.queued + ' in queue…' : 'Transcribing…';
-      tone = 'is-live';
-    } else if (s.lastError) {
-      text = 'Ready — ' + s.lastError;
-      tone = 'is-warn';
-    }
-
-    $('status-dot').className = 'dot ' + tone;
-    $('status-text').textContent = text;
-    if (s.phase === 'recording' || s.phase === 'locked') resetMeter();
-    renderStudio(s);
-    renderDetectedApp();
-    renderCommandHint();
-  }
-
-  function renderStudio(s) {
-    const pad = $('talk-pad');
-    const phase = s.phase;
-    pad.classList.toggle('is-recording', phase === 'recording');
-    pad.classList.toggle('is-locked', phase === 'locked');
-    pad.classList.toggle('is-busy', phase === 'starting' || phase === 'stopping' || phase === 'processing');
-    pad.disabled = !s.helperReady || !s.engineReady;
-    const cloud = isCloud(s);
-
-    let label = 'Tap to talk';
-    let note = cloud
-      ? 'Hold your talk keys anywhere, or click the pad for a floating quick dictation. Recordings are sent to Groq for transcription.'
-      : 'Hold your talk keys anywhere, or click the pad for a floating quick dictation. Everything stays on this computer.';
-    if (!s.helperReady) {
-      label = 'Offline';
-      note = 'The voice helper is not running. Restart Yapp, or run "npm run build:helper" if this is a fresh checkout.';
-    } else if (!s.engineReady && cloud) {
-      label = 'Add key';
-      note = s.cloud.hasKey
-        ? 'Groq cloud is selected, but the saved key cannot be read. Re-enter it under Settings → Transcription engine.'
-        : 'Groq cloud is selected. Add your Groq API key under Settings → Transcription engine to start dictating.';
-    } else if (!s.engineReady) {
-      label = 'Setup needed';
-      note = 'No speech engine was found. Run "npm run setup" once to download the local whisper engine and model.';
-    } else if (phase === 'starting') {
-      label = 'Opening…';
-      note = 'Getting the microphone ready.';
-    } else if (phase === 'recording') {
-      label = 'Listening';
-      note = 'Let go of the keys to finish. Press Esc to throw this one away.';
-    } else if (phase === 'locked') {
-      label = 'Hands-free';
-      note = 'Keep talking. Tap the talk keys or the pad to finish; Esc throws it away.';
-    } else if (phase === 'stopping') {
-      label = 'Finishing…';
-      note = 'Saving the last words of the recording.';
-    } else if (phase === 'processing') {
-      label = 'Writing…';
-      note = cloud
-        ? (s.queued > 1 ? s.queued + ' recordings in the queue, sent to Groq for transcription.' : 'Transcribing with Groq. Almost there.')
-        : (s.queued > 1 ? s.queued + ' recordings in the queue, transcribed on this computer.' : 'Transcribing on this computer. Almost there.');
-    }
-
-    $('pad-label').textContent = label;
-    $('pad-note').textContent = note;
-    $('studio-eyebrow').textContent = cloud ? 'Groq cloud voice typing' : 'Local voice typing';
-    const hint = $('studio-hint');
-    if (!s.helperReady || !s.engineReady) {
-      hint.textContent = note;
-    } else if (!s.hookOk) {
-      hint.textContent = cloud
-        ? 'Global talk keys are unavailable on this system, so use the talk pad instead. Recordings are still sent to Groq for transcription.'
-        : 'Global talk keys are unavailable on this system, so use the talk pad instead. Everything still runs on this computer.';
-    } else {
-      hint.textContent = cloud
-        ? 'Hold your talk keys, speak normally, then let go. Or click the pad for a floating popup that steps aside and pastes into your active app. Voice is transcribed by Groq.'
-        : 'Hold your talk keys, speak normally, then let go. Or click the pad for a floating popup that steps aside and pastes into your active app. Everything runs on this computer.';
-    }
-    renderChord();
-    $('studio-lang-hint').textContent = languageHint(app.data ? app.data.settings.language : '');
-  }
-
-  function renderPadTime() {
-    const phase = app.status ? app.status.phase : 'idle';
-    const active = phase === 'recording' || phase === 'locked' || phase === 'stopping';
-    const node = $('pad-time');
-    if (!active || !app.phaseSince) {
-      node.textContent = '';
-      return;
-    }
-    const secs = Math.max(0, Math.floor((Date.now() - app.phaseSince) / 1000));
-    node.textContent = Math.floor(secs / 60) + ':' + String(secs % 60).padStart(2, '0');
-  }
-
-  function resetMeter() {
-    app.levels.fill(0);
-    startMeter();
-  }
-
-  function ensureTicker() {
-    const phase = app.status ? app.status.phase : 'idle';
-    const active = phase === 'recording' || phase === 'locked' || phase === 'stopping';
-    if (active && !app.ticker) app.ticker = window.setInterval(renderPadTime, 200);
-    if (!active && app.ticker) {
-      window.clearInterval(app.ticker);
-      app.ticker = 0;
-    }
-  }
-
-  function onStatus(status) {
-    const prev = app.status ? app.status.phase : 'idle';
-    app.status = status;
-    if ((status.phase === 'recording' || status.phase === 'locked') && prev !== 'recording' && prev !== 'locked') {
-      app.phaseSince = Date.now();
-    }
-    renderStatus();
-    renderSettingsSystem();
-    renderPadTime();
-    ensureTicker();
-    if (isLivePhase(status.phase) || status.phase === 'processing') startMeter();
-  }
-
-  /* ---------- level meter ---------- */
-
-  function onLevel(value) {
-    app.levels.copyWithin(0, 1);
-    app.levels[BARS - 1] = Math.max(0, Math.min(1, Number(value) || 0));
-    startMeter();
-  }
-
-  function startMeter() {
-    if (!app.meterRaf) app.meterRaf = window.requestAnimationFrame(drawMeter);
-  }
-
-  function drawMeter() {
-    app.meterRaf = 0;
-    const canvas = $('meter');
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-    const W = canvas.width;
-    const H = canvas.height;
-    ctx.clearRect(0, 0, W, H);
-
-    const styles = getComputedStyle(document.documentElement);
-    const accent = (styles.getPropertyValue('--accent') || '#c9431a').trim();
-    const line = (styles.getPropertyValue('--line-strong') || '#cfc0a6').trim();
-
-    const barW = 10;
-    const gap = 10;
-    let alive = false;
-    for (let i = 0; i < BARS; i++) {
-      const level = app.levels[i];
-      const h = Math.max(6, 6 + Math.pow(level, 0.65) * (H - 16));
-      ctx.globalAlpha = level > 0.02 ? 0.95 : 0.6;
-      ctx.fillStyle = level > 0.02 ? accent : line;
-      ctx.beginPath();
-      ctx.roundRect(5 + i * (barW + gap), (H - h) / 2, barW, h, 5);
-      ctx.fill();
-      app.levels[i] = level * 0.9;
-      if (app.levels[i] > 0.004) alive = true;
-    }
-    ctx.globalAlpha = 1;
-
-    const phase = app.status ? app.status.phase : 'idle';
-    if (alive || isLivePhase(phase)) app.meterRaf = window.requestAnimationFrame(drawMeter);
-  }
-
-  /* ---------- last dictation ---------- */
-
-  function renderLast() {
-    const text = $('last-text');
-    const badge = $('last-badge');
-    const meta = $('last-meta');
-    const copy = $('last-copy');
-    const last = app.last;
-    if (!last || !last.entry) {
-      text.textContent = 'Nothing yet. Your next dictation will show up here.';
-      text.classList.add('is-empty');
-      badge.textContent = '';
-      meta.textContent = '';
-      copy.disabled = true;
-      return;
-    }
-    const entry = last.entry;
-    const shown = entry.out || entry.raw;
-    text.textContent = shown || '(no text)';
-    text.classList.remove('is-empty');
-    badge.textContent = (entry.mode === 'raw' ? 'Raw' : entry.mode === 'command' ? 'Command' : 'Clean') + ' · ' + (last.autoPasted ? 'pasted' : 'copied');
-    meta.textContent = [formatTime(entry.t), entry.words + ' words', entry.secs + 's'].join(' · ');
-    copy.disabled = !shown;
-  }
-
-  function onResult(payload) {
-    app.last = payload;
-    renderLast();
-  }
-
-  /* ---------- history ---------- */
-
-  function renderHistory() {
-    const stats = app.data.stats;
-    $('stat-words').textContent = String(stats.wordsToday);
-    $('stat-dictations').textContent = String(stats.dictationsToday);
-    $('stat-wpm').textContent = String(stats.avgWpm);
-    $('stat-saved').textContent = formatMinutes(stats.savedMinutes);
-    const clearBtn = $('history-clear');
-    if (!app.data.history.length) {
-      disarmClear();
-      clearBtn.disabled = true;
-    } else {
-      clearBtn.disabled = false;
-    }
-    renderHistoryList();
-  }
-
-  function renderHistoryList() {
-    const list = $('history-list');
-    const empty = $('history-empty');
-    const query = app.historyQuery.trim().toLowerCase();
-    const all = app.data.history;
-    const entries = all.filter((entry) => !query || entry.out.toLowerCase().includes(query) || entry.raw.toLowerCase().includes(query));
-    list.textContent = '';
-    for (const entry of entries) list.append(historyRow(entry));
-    empty.hidden = entries.length > 0;
-    empty.textContent = all.length === 0
-      ? 'No dictations yet. They will land here and never leave this computer.'
-      : 'Nothing matches “' + app.historyQuery.trim() + '”.';
-  }
-
-  function historyRow(entry) {
-    const item = el('li', 'history-item');
-    const main = el('div', 'history-main');
-    const text = el('p', 'history-text', entry.out || entry.raw);
-    const modeLabel = entry.mode === 'raw' ? 'raw' : entry.mode === 'command' ? 'command' : 'cleaned';
-    const meta = el('span', 'history-meta muted small',
-      [formatTime(entry.t), entry.words + ' words', entry.secs + 's', modeLabel].join(' · '));
-    main.append(text, meta);
-
-    const actions = el('div', 'history-actions');
-    const copy = el('button', 'btn btn-ghost small-btn', 'Copy');
-    copy.type = 'button';
-    copy.addEventListener('click', async () => {
-      const ok = await api.copyHistory(entry.id);
-      if (ok) flash(copy, 'Copied');
-    });
-    const remove = el('button', 'btn btn-ghost small-btn', 'Delete');
-    remove.type = 'button';
-    remove.addEventListener('click', () => { void api.deleteHistory(entry.id); });
-    actions.append(copy, remove);
-
-    item.append(main, actions);
-    return item;
-  }
-
-  function disarmClear() {
-    app.clearArmed = false;
-    window.clearTimeout(app.clearTimer);
-    $('history-clear').textContent = 'Clear all';
-  }
-
-  function bindHistory() {
-    $('history-search').addEventListener('input', (event) => {
-      app.historyQuery = event.target.value;
-      if (app.data) renderHistoryList();
-    });
-    $('history-clear').addEventListener('click', () => {
-      if (!app.data || !app.data.history.length) return;
-      const btn = $('history-clear');
-      if (!app.clearArmed) {
-        app.clearArmed = true;
-        btn.textContent = 'Click again to clear';
-        app.clearTimer = window.setTimeout(disarmClear, 3000);
+  const token = app.captureToken;
+  app.captureChecking = true;
+  try {
+    if (target === 'hold') {
+      const result = await api.checkKeys(chord);
+      if (app.captureToken !== token || app.captureTarget !== target) return;
+      if (!result || !result.valid) {
+        showToast('That shortcut cannot be used. Try F8 or a letter with Ctrl, Alt, or Shift.');
         return;
       }
-      disarmClear();
-      void api.clearHistory();
-    });
-  }
-
-  /* ---------- words: dictionary, snippets, preview ---------- */
-
-  function updateWordsNote() {
-    $('words-note').textContent = app.wordsDirty ? 'Unsaved changes' : '';
-  }
-
-  function markWordsDirty() {
-    app.wordsDirty = true;
-    updateWordsNote();
-  }
-
-  function resetDrafts() {
-    app.drafts.dictionary = app.data.dictionary.map((item) => ({ from: item.from, to: item.to }));
-    app.drafts.snippets = app.data.snippets.map((item) => ({ trigger: item.trigger, text: item.text }));
-    app.wordsDirty = false;
-    updateWordsNote();
-    renderPairRows('dictionary');
-    renderPairRows('snippets');
-  }
-
-  function renderPairRows(kind) {
-    const def = PAIR_DEFS[kind];
-    const container = $(kind + '-rows');
-    container.textContent = '';
-    app.drafts[kind].forEach((item, index) => {
-      const row = el('div', 'pair-row');
-      def.keys.forEach((key, col) => {
-        if (col === 1) row.append(el('span', 'pair-arrow', '→'));
-        const area = kind === 'snippets' && key === 'text';
-        const field = el(area ? 'textarea' : 'input', 'input' + (area ? ' pair-area' : ''));
-        if (area) field.rows = 1;
-        else field.type = 'text';
-        field.placeholder = def.placeholders[col];
-        field.maxLength = def.max[col];
-        field.value = item[key] || '';
-        field.setAttribute('aria-label', kind + ' ' + def.labels[col]);
-        field.addEventListener('input', () => {
-          app.drafts[kind][index][key] = field.value;
-          markWordsDirty();
-        });
-        row.append(field);
-      });
-      const remove = el('button', 'row-remove', '×');
-      remove.type = 'button';
-      remove.setAttribute('aria-label', 'Remove ' + kind + ' row');
-      remove.addEventListener('click', () => {
-        app.drafts[kind].splice(index, 1);
-        markWordsDirty();
-        renderPairRows(kind);
-      });
-      row.append(remove);
-      container.append(row);
-    });
-  }
-
-  function addRow(kind) {
-    app.drafts[kind].push(kind === 'dictionary' ? { from: '', to: '' } : { trigger: '', text: '' });
-    markWordsDirty();
-    renderPairRows(kind);
-    const lastRow = $(kind + '-rows').lastElementChild;
-    if (lastRow) {
-      const first = lastRow.querySelector('input, textarea');
-      if (first) first.focus();
+      const saved = await saveSettingsPatch({ holdKeys: result.codes });
+      if (app.captureToken !== token || app.captureTarget !== target) return;
+      app.holdWarnings = Array.isArray(result.warnings) ? result.warnings : [];
+      if (saved) app.settings = saved;
+      app.captureTarget = '';
+      app.captureHeld.clear();
+      await api.captureKeys(false);
+      renderShortcuts();
+      if (saved) showToast('Talk shortcut saved.');
+    } else {
+      const result = await api.checkCommandKeys(chord);
+      if (app.captureToken !== token || app.captureTarget !== target) return;
+      if (!result || !result.valid) {
+        if (result && result.conflict) showToast('That shortcut conflicts with the talk shortcut. Pick another one.');
+        else showToast('That shortcut cannot be used. Include a letter, number, F-key, or other main key.');
+        return;
+      }
+      const saved = await saveSettingsPatch({ commandKeys: result.codes });
+      if (app.captureToken !== token || app.captureTarget !== target) return;
+      app.captureTarget = '';
+      app.captureHeld.clear();
+      await api.captureKeys(false);
+      renderShortcuts();
+      if (saved) showToast('Command shortcut saved.');
     }
+  } catch (err) {
+    showToast(errorMessage(err));
+  } finally {
+    if (app.captureToken === token) app.captureChecking = false;
   }
+}
 
-  async function saveWords() {
-    const dictionary = app.drafts.dictionary
-      .filter((item) => item.from.trim() && item.to.trim())
-      .map((item) => ({ from: item.from, to: item.to }));
-    const snippets = app.drafts.snippets
-      .filter((item) => item.trigger.trim() && item.text.trim())
-      .map((item) => ({ trigger: item.trigger, text: item.text }));
-    await api.setDictionary(dictionary);
-    await api.setSnippets(snippets);
-    app.wordsDirty = false;
-    if (app.data) resetDrafts();
-    flash($('words-save'), 'Saved');
+async function resetHoldShortcut() {
+  await cancelKeyCapture();
+  const saved = await saveSettingsPatch({ holdKeys: ['F8'] });
+  if (!saved) return;
+  await updateHoldWarnings();
+  if (!Array.isArray(saved.commandKeys) || !saved.commandKeys.length) {
+    showToast('Talk shortcut reset. The command shortcut was cleared because it conflicts.');
+  } else {
+    showToast('Talk shortcut reset to F8.');
   }
+}
 
-  async function runPreview() {
-    const text = $('preview-in').value;
-    const out = $('preview-out');
-    const enterHint = $('preview-enter');
-    if (!text.trim()) {
-      out.textContent = 'Type something first.';
-      out.classList.add('is-empty');
-      enterHint.hidden = true;
+async function resetCommandShortcut() {
+  await cancelKeyCapture();
+  const saved = await saveSettingsPatch({ commandKeys: ['ControlLeft', 'ShiftLeft', 'KeyM'] });
+  if (!saved) return;
+  if (!Array.isArray(saved.commandKeys) || !saved.commandKeys.length) {
+    showToast('The default command shortcut conflicts with the talk shortcut.');
+  } else {
+    showToast('Command shortcut reset.');
+  }
+}
+
+function onCaptureKeyDown(event) {
+  if (!app.captureTarget) return;
+  if (event.code === 'Escape' || event.key === 'Escape') {
+    event.preventDefault();
+    event.stopPropagation();
+    void cancelKeyCapture();
+    return;
+  }
+  event.preventDefault();
+  event.stopPropagation();
+  if (event.repeat) return;
+  if (MODIFIER_SET.has(event.code)) {
+    app.captureHeld.add(event.code);
+    return;
+  }
+  const chord = MODIFIER_ORDER.filter((code) => app.captureHeld.has(code));
+  chord.push(event.code);
+  void commitKeyCapture(chord);
+}
+
+function onCaptureKeyUp(event) {
+  if (!app.captureTarget) return;
+  event.preventDefault();
+  event.stopPropagation();
+  if (MODIFIER_SET.has(event.code)) app.captureHeld.delete(event.code);
+}
+
+function onCaptureBlur() {
+  if (app.captureTarget) void cancelKeyCapture();
+}
+
+function onLevel(value) {
+  if (!app.status) return;
+  if (app.status.phase !== 'recording' && app.status.phase !== 'locked') return;
+  const level = Math.max(0, Math.min(1, Number(value) || 0));
+  $('levelMeter').classList.add('active');
+  $('levelBar').style.width = Math.round(level * 100) + '%';
+}
+
+async function onSettingChange(event) {
+  const el = event.target.closest ? event.target.closest('[data-setting]') : null;
+  if (!el) return;
+  const key = el.dataset.setting;
+  let value;
+  if (el.type === 'checkbox') value = el.checked;
+  else if (el.type === 'radio') {
+    if (!el.checked) return;
+    value = el.value;
+  } else value = el.value;
+  await saveSettingsPatch({ [key]: value });
+}
+
+async function onListEditChange(event) {
+  const target = event.target;
+  if (!target || !target.dataset || !target.dataset.field) return;
+  if (target.closest('#dictList')) {
+    const rows = Array.from(document.querySelectorAll('#dictList .dict-row'));
+    const list = rows.map((row) => ({
+      from: String(row.querySelector('[data-field="from"]').value || '').trim(),
+      to: String(row.querySelector('[data-field="to"]').value || '').trim()
+    })).filter((item) => item.from && item.to);
+    await saveDictionaryList(list, { force: false });
+  } else if (target.closest('#snippetList')) {
+    const rows = Array.from(document.querySelectorAll('#snippetList .snippet-row'));
+    const list = rows.map((row) => ({
+      trigger: String(row.querySelector('[data-field="trigger"]').value || '').trim(),
+      text: String(row.querySelector('[data-field="text"]').value || '')
+    })).filter((item) => item.trigger && item.text.trim());
+    await saveSnippetList(list, { force: false });
+  } else if (target.closest('#instructionList')) {
+    const rows = Array.from(document.querySelectorAll('#instructionList .instruction-row'));
+    const list = rows.map((row) => ({
+      label: String(row.querySelector('[data-field="label"]').value || '').trim(),
+      text: String(row.querySelector('[data-field="text"]').value || '').trim()
+    })).filter((item) => item.label && item.text);
+    await saveInstructionList(list, { force: false });
+  }
+}
+
+async function onOverrideSelectChange(event) {
+  const target = event.target;
+  if (!target.matches || !target.matches('select[data-override-index]')) return;
+  const index = Number(target.dataset.overrideIndex);
+  const list = Array.isArray(app.settings && app.settings.appOverrides) ? app.settings.appOverrides.slice() : [];
+  if (!Number.isInteger(index) || index < 0 || index >= list.length) return;
+  list[index] = { app: list[index].app, style: target.value };
+  await saveSettingsPatch({ appOverrides: list });
+}
+
+async function onMicChange() {
+  const select = $('micSelect');
+  const value = select.value || '';
+  const saved = await saveSettingsPatch({ micName: value });
+  renderMicOptions();
+  if (saved) showToast(value ? 'Microphone saved.' : 'Using the system default microphone.');
+}
+
+async function resolvePreview(action) {
+  const preview = app.commandPreview;
+  if (!preview || app.previewBusy) return;
+  const text = String($('commandPreviewText').value || '');
+  if (action !== 'discard' && !text.trim()) {
+    showToast('The rewrite is empty.');
+    $('commandPreviewText').focus();
+    return;
+  }
+  setPreviewBusy(true);
+  try {
+    const result = await api.resolveCommandPreview({ id: preview.id, action, text });
+    if (!result || !result.ok) {
+      if (result && /no longer available/i.test(result.error || '')) renderCommandPreview(null);
+      showToast(result && result.error ? result.error : 'Could not use this rewrite.', 4800);
       return;
     }
-    const res = await api.previewCleanup(text);
-    out.textContent = res.text || '(nothing left after clean-up)';
-    out.classList.toggle('is-empty', !res.text);
-    enterHint.hidden = !res.enter;
-  }
-
-  function bindWords() {
-    $('dictionary-add').addEventListener('click', () => addRow('dictionary'));
-    $('snippets-add').addEventListener('click', () => addRow('snippets'));
-    $('words-save').addEventListener('click', () => { void saveWords(); });
-    $('preview-run').addEventListener('click', () => { void runPreview(); });
-    $('preview-in').addEventListener('keydown', (event) => {
-      if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
-        event.preventDefault();
-        void runPreview();
-      }
-    });
-  }
-
-  /* ---------- settings ---------- */
-
-  function renderMicOptions() {
-    const sel = $('mic-select');
-    const current = app.data ? app.data.settings.micName || '' : '';
-    sel.textContent = '';
-    const def = el('option', null, 'System default microphone');
-    def.value = '';
-    sel.append(def);
-    for (const mic of app.mics) {
-      const opt = el('option', null, mic.name || 'Microphone ' + mic.index);
-      opt.value = mic.name;
-      sel.append(opt);
+    if (action === 'discard') {
+      renderCommandPreview(null);
+      showToast('Rewrite discarded.');
+      return;
     }
-    if (current && !app.mics.some((mic) => mic.name === current)) {
-      const missing = el('option', null, current + ' (not connected)');
-      missing.value = current;
-      sel.append(missing);
+    if (action === 'copy') {
+      renderCommandPreview(null);
+      showToast(result.notice || 'Copied to clipboard.');
+      return;
     }
-    sel.value = current;
+    renderCommandPreview(null);
+    if (result.notice) showToast(result.notice, 4800);
+  } finally {
+    setPreviewBusy(false);
   }
+}
 
-  function populateLanguages() {
-    for (const id of ['lang-select', 'studio-lang']) {
-      const sel = $(id);
-      sel.textContent = '';
-      for (const [value, label] of LANG_LABELS) {
-        const opt = el('option', null, label);
-        opt.value = value;
-        sel.append(opt);
-      }
-    }
-  }
-
-  function updateAppRulesNote() {
-    const note = $('app-rules-note');
-    if (note) note.textContent = app.appRulesDirty ? 'Unsaved rules' : '';
-  }
-
-  function markAppRulesDirty() {
-    app.appRulesDirty = true;
-    updateAppRulesNote();
-  }
-
-  function resetAppRules() {
-    const list = app.data && Array.isArray(app.data.settings.appOverrides) ? app.data.settings.appOverrides : [];
-    app.appRules = list.map((rule) => ({ app: rule.app || '', style: rule.style || 'clean' }));
-    app.appRulesDirty = false;
-    updateAppRulesNote();
-  }
-
-  function renderAppRules() {
-    const container = $('app-style-rows');
-    if (!container) return;
-    container.textContent = '';
-    app.appRules.forEach((rule, index) => {
-      const row = el('div', 'app-rule-row');
-      const field = el('input', 'input');
-      field.type = 'text';
-      field.maxLength = 80;
-      field.placeholder = 'whatsapp.exe or ChatGPT';
-      field.value = rule.app || '';
-      field.setAttribute('aria-label', 'App name or window title');
-      field.addEventListener('input', () => {
-        app.appRules[index].app = field.value;
-        markAppRulesDirty();
-      });
-      const select = el('select', 'input select');
-      select.setAttribute('aria-label', 'Style for this app');
-      for (const [value, label] of STYLE_OPTIONS) {
-        const opt = el('option', null, label);
-        opt.value = value;
-        select.append(opt);
-      }
-      select.value = STYLE_OPTIONS.some((item) => item[0] === rule.style) ? rule.style : 'clean';
-      select.addEventListener('change', () => {
-        app.appRules[index].style = select.value;
-        markAppRulesDirty();
-      });
-      const remove = el('button', 'row-remove', '×');
-      remove.type = 'button';
-      remove.setAttribute('aria-label', 'Remove app rule');
-      remove.addEventListener('click', () => {
-        app.appRules.splice(index, 1);
-        markAppRulesDirty();
-        renderAppRules();
-      });
-      row.append(field, select, remove);
-      container.append(row);
-    });
-    updateAppRulesNote();
-  }
-
-  function addAppRule() {
-    const manual = app.data ? app.data.settings.style : 'clean';
-    app.appRules.push({ app: '', style: manual === 'raw' ? 'clean' : manual || 'clean' });
-    markAppRulesDirty();
-    renderAppRules();
-    const row = $('app-style-rows').lastElementChild;
-    if (row) {
-      const first = row.querySelector('input');
-      if (first) first.focus();
-    }
-  }
-
-  async function saveAppRules() {
-    const rules = app.appRules
-      .filter((rule) => rule.app.trim() && rule.style)
-      .map((rule) => ({ app: rule.app.trim(), style: rule.style }));
-    app.appRulesDirty = false;
-    updateAppRulesNote();
-    const saved = await api.setSettings({ appOverrides: rules });
-    if (app.data) {
-      const list = saved && Array.isArray(saved.appOverrides) ? saved.appOverrides : rules;
-      app.appRules = list.map((rule) => ({ app: rule.app || '', style: rule.style || 'clean' }));
-      app.appRulesDirty = false;
-      updateAppRulesNote();
-      renderAppRules();
-    }
-    flash($('app-style-save'), 'Saved');
-  }
-
-  function renderSettings() {
-    const s = app.data.settings;
-    $('set-handsfree').checked = s.handsFree;
-    $('set-autopaste').checked = s.autoPaste;
-    $('set-startup').checked = s.startWithWindows;
-    $('set-cleanup').checked = s.cleanup;
-    $('set-fillers').checked = s.fillers;
-    $('set-commands').checked = s.commands;
-    $('set-capitalize').checked = s.capitalize;
-    $('set-smartlist').checked = s.smartList !== false;
-    $('set-appstyles').checked = !!s.appStyles;
-    for (const id of ['toggle-fillers', 'toggle-commands', 'toggle-capitalize', 'toggle-smartlist', 'toggle-appstyles']) {
-      $(id).classList.toggle('is-disabled', !s.cleanup);
-    }
-    for (const id of ['set-fillers', 'set-commands', 'set-capitalize', 'set-smartlist', 'set-appstyles']) {
-      $(id).disabled = !s.cleanup;
-    }
-    $('style').value = STYLE_OPTIONS.some((item) => item[0] === s.style) ? s.style : 'clean';
-    $('style').disabled = !s.cleanup;
-    renderAppRules();
-    renderMicOptions();
-    $('lang-select').value = s.language;
-    $('studio-lang').value = s.language;
-    $('hinglish-output').value = s.hinglishOutput || 'english';
-    $('hinglish-output-field').hidden = s.language !== 'hinglish';
-    $('lang-hint').textContent = languageHint(s.language);
-    renderChord();
-    renderDetectedApp();
-  }
-
-  function renderEngineCard() {
-    if (!app.data || !app.status) return;
-    const settings = app.data.settings;
-    const cloud = settings.engine === 'groq';
-    document.querySelectorAll('#engine-seg button').forEach((btn) => {
-      const on = btn.dataset.engine === settings.engine;
-      btn.classList.toggle('is-active', on);
-      btn.setAttribute('aria-pressed', on ? 'true' : 'false');
-    });
-    $('engine-hint').textContent = cloud
-      ? 'Groq cloud transcribes with ' + settings.groqModel + ', which handles Hindi, English and Hinglish far better than the small local model. Needs an internet connection and an API key; every language works.'
-      : 'Local transcription runs whisper.cpp on this computer and nothing is uploaded. Hinglish on the local engine works best with the multilingual model (npm run setup -- -Model small).';
-    $('groq-box').hidden = !cloud;
-    $('groq-model').value = settings.groqModel;
-    const hasKey = !!(app.status.cloud && app.status.cloud.hasKey);
-    $('groq-clear').disabled = !hasKey;
-    $('groq-key').placeholder = hasKey ? 'Key saved (hidden) — paste a new key to replace' : 'gsk_…';
-    if (hasKey) {
-      $('groq-key-hint').textContent = 'A Groq API key is saved, encrypted on this computer. Paste a new key to replace it.';
-    } else {
-      $('groq-key-hint').textContent = 'No key saved yet. Create one at console.groq.com/keys and paste it here.';
-    }
-    $('groq-key-hint').classList.toggle('is-bad', cloud && !hasKey);
-  }
-
-  function renderSettingsSystem() {
-    const s = app.status;
-    if (!s) return;
-    const engine = $('sys-engine');
-    if (isCloud(s)) {
-      if (s.engineReady) {
-        engine.textContent = 'Ready · Groq cloud · ' + (s.cloud.model || 'whisper-large-v3') + ' · key saved';
+const ACTIONS = {
+  'toggle-dictation': async () => { await api.toggleDictation(); },
+  'preview-insert': () => resolvePreview('insert'),
+  'preview-copy': () => resolvePreview('copy'),
+  'preview-discard': () => resolvePreview('discard'),
+  'undo-rewrite': async (button) => {
+    button.disabled = true;
+    try {
+      const result = await api.undoLastRewrite({ source: 'main' });
+      if (result && result.ok) {
+        renderUndo(null);
+        showToast('Undid the last rewrite.');
       } else {
-        engine.textContent = s.cloud.hasKey
-          ? 'Groq cloud · saved key could not be read. Re-enter it under Transcription engine.'
-          : 'Groq cloud · API key needed. Add it under Transcription engine.';
+        showToast(result && result.error ? result.error : 'Could not undo the last rewrite.', 4800);
       }
-    } else if (s.engineReady) {
-      const warm = s.engine.server && s.engine.server.ready ? ' · warm' : '';
-      engine.textContent = 'Ready · ' + basename(s.engine.modelPath) + warm;
-    } else if (!s.engine.cliPath) {
-      engine.textContent = 'Engine not found. Run "npm run setup" in the project folder.';
-    } else {
-      const lang = app.data ? app.data.settings.language : 'en';
-      engine.textContent =
-        lang === 'en' || lang === 'auto'
-          ? 'Model not found. Run "npm run setup" in the project folder.'
-          : 'Model for ' + lang + ' not installed. Run "npm run setup -- -Model small".';
+    } finally {
+      button.disabled = false;
     }
-    renderEngineCard();
-    const helper = $('sys-helper');
-    if (!s.helperReady) helper.textContent = s.micError || 'Not running';
-    else helper.textContent = s.hookOk ? 'Running · global talk keys active' : 'Running · global talk keys unavailable';
-    $('sys-data').textContent = app.dataFile || '';
-    $('about-line').textContent = 'Yapp v' + app.version + ' · MIT License';
-  }
-
-  async function refreshMics() {
+  },
+  'dismiss-undo': async () => {
+    await api.dismissUndo();
+    renderUndo(null);
+  },
+  'dismiss-notice': () => {
+    if (app.status && app.status.lastError) app.noticeDismissed = app.status.lastError;
+    renderNotice();
+  },
+  'apply-suggestions': async () => {
+    const pending = app.pendingSuggestions;
+    if (!pending || !pending.items.length) return;
+    const chosen = [];
+    for (const box of document.querySelectorAll('#suggestionList input[data-suggestion-index]')) {
+      if (!box.checked) continue;
+      const item = pending.items[Number(box.dataset.suggestionIndex)];
+      if (item) chosen.push({ from: item.from, to: item.to });
+    }
+    if (!chosen.length) {
+      showToast('Select at least one suggestion, or dismiss them.');
+      return;
+    }
+    const result = await api.applySuggestions(chosen);
+    if (result && result.ok) {
+      renderSuggestions(null);
+      showToast(result.added ? `${result.added} added to the dictionary.` : 'Those entries are already in the dictionary.');
+    } else {
+      showToast('Could not add those suggestions.');
+    }
+  },
+  'dismiss-suggestions': async () => {
+    await api.dismissSuggestions();
+    renderSuggestions(null);
+  },
+  'capture-hold': () => startKeyCapture('hold'),
+  'capture-command': () => startKeyCapture('command'),
+  'cancel-capture': () => cancelKeyCapture(),
+  'reset-hold': () => resetHoldShortcut(),
+  'reset-command': () => resetCommandShortcut(),
+  'save-groq': async (button) => {
+    const input = $('groqKeyInput');
+    const value = String(input.value || '').trim();
+    if (!value) {
+      showToast('Paste your Groq API key first.');
+      input.focus();
+      return;
+    }
+    button.disabled = true;
+    try {
+      const result = await api.setGroqKey(value);
+      if (result && result.ok) {
+        input.value = '';
+        setGroqTestStatus('Key saved. Click Test key to check it.');
+        showToast('Groq key saved securely.');
+      } else {
+        showToast(result && result.error ? result.error : 'Could not save the Groq key.', 4800);
+      }
+    } finally {
+      button.disabled = false;
+    }
+  },
+  'test-groq': async (button) => {
+    const input = $('groqKeyInput');
+    const value = String(input.value || '').trim();
+    const label = button.textContent;
+    button.disabled = true;
+    button.textContent = 'Testing…';
+    setGroqTestStatus(value ? 'Testing the pasted key…' : 'Testing the saved key…');
+    try {
+      const result = await api.testGroqKey({ key: value });
+      if (result && result.ok) {
+        setGroqTestStatus('Groq accepted the key. Command mode is ready.', 'ok');
+        showToast('Groq key works.');
+      } else {
+        setGroqTestStatus(result && result.error ? result.error : 'The Groq key test failed.', 'bad');
+      }
+    } catch (err) {
+      setGroqTestStatus(errorMessage(err), 'bad');
+    } finally {
+      button.disabled = false;
+      button.textContent = label;
+    }
+  },
+  'clear-groq': async () => {
+    if (!window.confirm('Remove the saved Groq API key from this computer?')) return;
+    const result = await api.clearGroqKey();
+    if (result && result.ok) {
+      $('groqKeyInput').value = '';
+      setGroqTestStatus('');
+      showToast('Groq key removed.');
+    }
+  },
+  'open-groq': () => api.openGroqConsole(),
+  'open-data': () => api.openDataFolder(),
+  'open-repo': () => api.openRepo(),
+  'offline-open': () => api.offlineOpenFolder(),
+  'offline-engine': async () => {
+    const result = await api.offlineInstallEngine();
+    if (result && result.status) applyOffline(result.status);
+    if (result && result.ok) showToast('Offline engine installed.');
+    else showToast(result && result.error ? result.error : 'Could not install the offline engine.', 4800);
+  },
+  'offline-model': async (button) => {
+    const key = button.dataset.model;
+    if (!key) return;
+    const result = await api.offlineInstallModel(key);
+    if (result && result.status) applyOffline(result.status);
+    if (result && result.ok) showToast('Offline model downloaded.');
+    else showToast(result && result.error ? result.error : 'Could not download the offline model.', 4800);
+  },
+  'offline-cancel': async () => {
+    const status = await api.offlineCancel();
+    if (status) applyOffline(status);
+  },
+  'offline-remove': async () => {
+    if (!window.confirm('Remove the optional offline engine and models? Groq transcription is not affected.')) return;
+    const result = await api.offlineRemove();
+    if (result && result.status) applyOffline(result.status);
+    if (result && result.ok) showToast('Offline files removed.');
+    else showToast(result && result.error ? result.error : 'Could not remove the offline files.', 4800);
+  },
+  'add-override': async () => {
+    const nameInput = $('appNameInput');
+    const styleSelect = $('appStyleSelect');
+    const name = String(nameInput.value || '').trim();
+    if (!name) {
+      showToast('Enter an app name first.');
+      nameInput.focus();
+      return;
+    }
+    const list = Array.isArray(app.settings && app.settings.appOverrides) ? app.settings.appOverrides.slice() : [];
+    const existing = list.findIndex((rule) => String(rule.app || '').toLowerCase() === name.toLowerCase());
+    if (existing < 0 && list.length >= 50) {
+      showToast('You can keep up to 50 app overrides.');
+      return;
+    }
+    const rule = { app: name.slice(0, 80), style: styleSelect.value };
+    if (existing >= 0) list[existing] = rule;
+    else list.push(rule);
+    const saved = await saveSettingsPatch({ appOverrides: list });
+    if (saved) {
+      nameInput.value = '';
+      showToast(existing >= 0 ? 'Override updated.' : 'Override added.');
+    }
+  },
+  'remove-override': async (button) => {
+    const index = Number(button.dataset.index);
+    const list = Array.isArray(app.settings && app.settings.appOverrides) ? app.settings.appOverrides.slice() : [];
+    if (!Number.isInteger(index) || index < 0 || index >= list.length) return;
+    list.splice(index, 1);
+    const saved = await saveSettingsPatch({ appOverrides: list });
+    if (saved) showToast('Override removed.');
+  },
+  'add-dictionary': async () => {
+    const fromInput = $('dictFrom');
+    const toInput = $('dictTo');
+    const from = String(fromInput.value || '').trim();
+    const to = String(toInput.value || '').trim();
+    if (!from || !to) {
+      showToast('Fill in both “Heard as” and “Write as”.');
+      (from ? toInput : fromInput).focus();
+      return;
+    }
+    const list = Array.isArray(app.dictionary) ? app.dictionary.slice() : [];
+    if (list.some((item) => String(item.from || '').toLowerCase() === from.toLowerCase())) {
+      showToast('That phrase is already in the dictionary.');
+      return;
+    }
+    if (list.length >= 200) {
+      showToast('The dictionary can hold up to 200 entries.');
+      return;
+    }
+    list.push({ from, to });
+    fromInput.value = '';
+    toInput.value = '';
+    await saveDictionaryList(list, { force: true });
+    fromInput.focus();
+  },
+  'remove-dictionary': async (button) => {
+    const index = Number(button.dataset.index);
+    const list = Array.isArray(app.dictionary) ? app.dictionary.slice() : [];
+    if (!Number.isInteger(index) || index < 0 || index >= list.length) return;
+    list.splice(index, 1);
+    await saveDictionaryList(list, { force: true });
+  },
+  'add-snippet': async () => {
+    const triggerInput = $('snippetTrigger');
+    const textInput = $('snippetText');
+    const trigger = String(triggerInput.value || '').trim();
+    const text = String(textInput.value || '');
+    if (!trigger || !text.trim()) {
+      showToast('Fill in both the trigger and the exact text.');
+      (trigger ? textInput : triggerInput).focus();
+      return;
+    }
+    const list = Array.isArray(app.snippets) ? app.snippets.slice() : [];
+    if (list.some((item) => String(item.trigger || '').toLowerCase() === trigger.toLowerCase())) {
+      showToast('That trigger is already in your snippets.');
+      return;
+    }
+    if (list.length >= 200) {
+      showToast('You can keep up to 200 snippets.');
+      return;
+    }
+    list.push({ trigger, text });
+    triggerInput.value = '';
+    textInput.value = '';
+    await saveSnippetList(list, { force: true });
+    triggerInput.focus();
+  },
+  'remove-snippet': async (button) => {
+    const index = Number(button.dataset.index);
+    const list = Array.isArray(app.snippets) ? app.snippets.slice() : [];
+    if (!Number.isInteger(index) || index < 0 || index >= list.length) return;
+    list.splice(index, 1);
+    await saveSnippetList(list, { force: true });
+  },
+  'add-instruction': async () => {
+    const labelInput = $('instructionLabel');
+    const textInput = $('instructionText');
+    const label = String(labelInput.value || '').trim();
+    const text = String(textInput.value || '').trim();
+    if (!label || !text) {
+      showToast('Fill in both the label and the full instruction.');
+      (label ? textInput : labelInput).focus();
+      return;
+    }
+    const list = Array.isArray(app.instructions) ? app.instructions.slice() : [];
+    if (list.some((item) => String(item.label || '').toLowerCase() === label.toLowerCase())) {
+      showToast('That label is already saved. Edit it in the list instead.');
+      return;
+    }
+    if (list.length >= 20) {
+      showToast('You can keep up to 20 saved instructions.');
+      return;
+    }
+    list.push({ label, text });
+    labelInput.value = '';
+    textInput.value = '';
+    await saveInstructionList(list, { force: true });
+    labelInput.focus();
+  },
+  'remove-instruction': async (button) => {
+    const index = Number(button.dataset.index);
+    const list = Array.isArray(app.instructions) ? app.instructions.slice() : [];
+    if (!Number.isInteger(index) || index < 0 || index >= list.length) return;
+    list.splice(index, 1);
+    await saveInstructionList(list, { force: true });
+  },
+  'copy-history': async (button) => {
+    const ok = await api.copyHistory(button.dataset.id || '');
+    showToast(ok ? 'Copied to clipboard.' : 'Could not copy. Is the voice helper running?');
+  },
+  'delete-history': async (button) => {
+    const id = button.dataset.id || '';
+    await api.deleteHistory(id);
+    app.history = app.history.filter((entry) => entry.id !== id);
+    renderHistory();
+  },
+  'clear-history': async () => {
+    if (!app.history.length) return;
+    if (!window.confirm('Clear all dictation history? This cannot be undone.')) return;
+    await api.clearHistory();
+    app.history = [];
+    app.stats = { wordsToday: 0, dictationsToday: 0, wordsWeek: 0, totalWords: 0, totalDictations: 0, avgWpm: 0, savedMinutes: 0 };
+    renderStats();
+    renderHistory();
+    showToast('History cleared.');
+  },
+  'refresh-mics': async (button) => {
+    button.disabled = true;
     try {
       const list = await api.listMics();
       app.mics = Array.isArray(list) ? list : [];
-      if (app.data) renderMicOptions();
-    } catch {
-      // helper offline; options stay as they are
+      renderMicOptions();
+      showToast(app.mics.length ? 'Microphone list refreshed.' : 'No microphones reported yet.');
+    } finally {
+      button.disabled = false;
     }
-  }
-
-  function onMics(list) {
-    app.mics = Array.isArray(list) ? list : [];
-    if (app.data) renderMicOptions();
-  }
-
-  async function startKeyCapture(target) {
-    if (app.capturing || !KEY_TARGETS[target]) return;
-    const def = KEY_TARGETS[target];
-    app.capturing = true;
-    app.capturingTarget = target;
-    app.captureCodes = [];
-    app.pressed = new Set();
-    await api.captureKeys(true);
-    if (!app.capturing || app.capturingTarget !== target) return;
-    $(def.capture).classList.add('is-capturing');
-    $(def.change).textContent = 'Cancel';
-    $(def.hint).classList.remove('is-bad');
-    $(def.hint).textContent = def.captureHint;
-    $(def.chord).textContent = 'Press your keys…';
-  }
-
-  async function checkCapturedKeys(target, codes) {
-    return target === 'command' ? api.checkCommandKeys(codes) : api.checkKeys(codes);
-  }
-
-  async function showCapturePreview() {
-    const target = app.capturingTarget;
-    if (!app.capturing || !KEY_TARGETS[target]) return;
-    const def = KEY_TARGETS[target];
-    const res = await checkCapturedKeys(target, app.captureCodes);
-    if (!app.capturing || app.capturingTarget !== target) return;
-    if (res.valid) setChord($(def.chord), res.names);
-    else $(def.chord).textContent = 'Those keys cannot be used';
-  }
-
-  async function finishKeyCapture() {
-    const target = app.capturingTarget;
-    if (!app.capturing || !KEY_TARGETS[target]) return;
-    const def = KEY_TARGETS[target];
-    const res = await checkCapturedKeys(target, app.captureCodes);
-    if (!app.capturing || app.capturingTarget !== target) return;
-    if (!res.valid) {
-      app.captureCodes = [];
-      app.pressed = new Set();
-      $(def.chord).textContent = 'Try other keys…';
-      $(def.hint).textContent =
-        target === 'command'
-          ? res.conflict
-            ? 'That combination contains your talk keys. Pick a modifier plus one other key.'
-            : 'Use a modifier plus one letter, number, F-key or navigation key.'
-          : 'That key cannot be used. Try Ctrl, Alt, Shift, Win, a letter, a number or an F-key.';
-      $(def.hint).classList.add('is-bad');
+  },
+  'preview-cleanup': async () => {
+    const input = $('previewInput').value || '';
+    const output = $('previewOutput');
+    if (!input.trim()) {
+      output.textContent = '';
+      showToast('Type a sample dictation first.');
+      $('previewInput').focus();
       return;
     }
-    app.captureCodes = res.codes;
-    await endKeyCapture(true);
+    const result = await api.previewCleanup(input);
+    const text = result && typeof result.text === 'string' ? result.text : '';
+    output.textContent = text ? text + (result.enter ? '\n↵ Press Enter' : '') : 'No text left after cleanup.';
   }
+};
 
-  async function endKeyCapture(save) {
-    if (!app.capturing) return;
-    const target = app.capturingTarget;
-    const def = KEY_TARGETS[target];
-    const codes = app.captureCodes.slice();
-    app.capturing = false;
-    app.capturingTarget = '';
-    app.captureCodes = [];
-    app.pressed = new Set();
-    await api.captureKeys(false);
-    if (!def) return;
-    $(def.capture).classList.remove('is-capturing');
-    $(def.change).textContent = 'Change shortcut';
-    $(def.hint).classList.remove('is-bad');
-    $(def.hint).textContent = def.defaultHint;
-    if (save && codes.length) await api.setSettings({ [def.setting]: codes });
-    if (app.data) renderChord();
-    renderCommandHint();
+document.addEventListener('click', (event) => {
+  const tabButton = event.target.closest ? event.target.closest('[data-tab]') : null;
+  if (tabButton) {
+    openTab(tabButton.dataset.tab);
+    return;
   }
+  const button = event.target.closest ? event.target.closest('[data-action]') : null;
+  if (!button) return;
+  const action = button.dataset.action;
+  const handler = ACTIONS[action];
+  if (!handler) return;
+  if (app.captureTarget && !CAPTURE_ACTIONS.has(action)) void cancelKeyCapture();
+  Promise.resolve(handler(button, event)).catch((err) => showToast(errorMessage(err), 4800));
+});
 
-  function onCaptureKeyDown(event) {
-    if (!app.capturing) return;
+document.addEventListener('change', (event) => {
+  const target = event.target;
+  if (!target) return;
+  if (target.closest && target.closest('[data-setting]')) void onSettingChange(event);
+  else if (target.matches && target.matches('select[data-override-index]')) void onOverrideSelectChange(event);
+  else if (target === $('micSelect')) void onMicChange();
+  else void onListEditChange(event);
+});
+
+document.addEventListener('pointerdown', (event) => {
+  if (!app.captureTarget) return;
+  const control = event.target.closest
+    ? event.target.closest('[data-action="capture-hold"], [data-action="capture-command"], [data-action="cancel-capture"], [data-action="reset-hold"], [data-action="reset-command"]')
+    : null;
+  if (!control) void cancelKeyCapture();
+}, true);
+
+document.addEventListener('focusout', (event) => {
+  const target = event.target;
+  if (target && target.closest && target.closest('#dictList')) {
+    setTimeout(() => {
+      if (!app.dictSaves && !editingWithin('#dictList')) renderDictionary();
+    }, 0);
+  } else if (target && target.closest && target.closest('#snippetList')) {
+    setTimeout(() => {
+      if (!app.snippetSaves && !editingWithin('#snippetList')) renderSnippets();
+    }, 0);
+  } else if (target && target.closest && target.closest('#instructionList')) {
+    setTimeout(() => {
+      if (!app.instructionSaves && !editingWithin('#instructionList')) renderInstructions();
+    }, 0);
+  }
+});
+
+const nav = document.querySelector('.nav');
+if (nav) {
+  nav.addEventListener('keydown', (event) => {
+    const buttons = Array.from(nav.querySelectorAll('[data-tab]'));
+    const current = buttons.indexOf(document.activeElement);
+    let next = -1;
+    if (event.key === 'ArrowDown') next = (current + 1) % buttons.length;
+    else if (event.key === 'ArrowUp') next = (current - 1 + buttons.length) % buttons.length;
+    else if (event.key === 'Home') next = 0;
+    else if (event.key === 'End') next = buttons.length - 1;
+    if (next < 0) return;
     event.preventDefault();
-    event.stopPropagation();
-    if (event.code === 'Escape') {
-      void endKeyCapture(false);
-      return;
-    }
-    if (event.repeat) return;
-    app.pressed.add(event.code);
-    if (!app.captureCodes.includes(event.code) && app.captureCodes.length < 4) {
-      app.captureCodes.push(event.code);
-      void showCapturePreview();
-    }
-  }
-
-  function onCaptureKeyUp(event) {
-    if (!app.capturing) return;
-    event.preventDefault();
-    event.stopPropagation();
-    app.pressed.delete(event.code);
-    if (app.pressed.size === 0 && app.captureCodes.length > 0) void finishKeyCapture();
-  }
-
-  async function saveGroqKey() {
-    const input = $('groq-key');
-    const res = await api.setGroqKey(input.value);
-    if (res && res.ok) {
-      input.value = '';
-      $('groq-key-hint').classList.remove('is-bad');
-      flash($('groq-save'), 'Saved');
-    } else {
-      $('groq-key-hint').textContent = (res && res.error) || 'Could not save the key.';
-      $('groq-key-hint').classList.add('is-bad');
-    }
-  }
-
-  function bindSettings() {
-    $('theme-toggle').addEventListener('click', () => {
-      void api.setSettings({ theme: effectiveTheme() === 'dark' ? 'light' : 'dark' });
-    });
-    for (const target of Object.keys(KEY_TARGETS)) {
-      $(KEY_TARGETS[target].change).addEventListener('click', () => {
-        if (app.capturing) {
-          if (app.capturingTarget === target) void endKeyCapture(false);
-        } else {
-          void startKeyCapture(target);
-        }
-      });
-    }
-    $('style').addEventListener('change', (event) => {
-      void api.setSettings({ style: event.target.value });
-    });
-    $('app-style-add').addEventListener('click', addAppRule);
-    $('app-style-save').addEventListener('click', () => { void saveAppRules(); });
-    $('mic-select').addEventListener('change', (event) => {
-      void api.setSettings({ micName: event.target.value });
-    });
-    $('mic-refresh').addEventListener('click', () => { void refreshMics(); });
-    $('lang-select').addEventListener('change', (event) => {
-      void api.setSettings({ language: event.target.value });
-    });
-    $('studio-lang').addEventListener('change', (event) => {
-      void api.setSettings({ language: event.target.value });
-    });
-    $('hinglish-output').addEventListener('change', (event) => {
-      void api.setSettings({ hinglishOutput: event.target.value });
-    });
-
-    document.querySelectorAll('#engine-seg button').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        if (!app.data || app.data.settings.engine === btn.dataset.engine) return;
-        void api.setSettings({ engine: btn.dataset.engine });
-      });
-    });
-    $('groq-model').addEventListener('change', (event) => {
-      void api.setSettings({ groqModel: event.target.value });
-    });
-    $('groq-save').addEventListener('click', () => { void saveGroqKey(); });
-    $('groq-key').addEventListener('keydown', (event) => {
-      if (event.key === 'Enter') {
-        event.preventDefault();
-        void saveGroqKey();
-      }
-    });
-    $('groq-clear').addEventListener('click', async () => {
-      const res = await api.clearGroqKey();
-      if (res && res.ok) {
-        $('groq-key').value = '';
-        flash($('groq-clear'), 'Removed');
-      }
-    });
-    $('open-groq').addEventListener('click', () => { void api.openGroqConsole(); });
-
-    const toggles = [
-      ['set-handsfree', 'handsFree'],
-      ['set-autopaste', 'autoPaste'],
-      ['set-startup', 'startWithWindows'],
-      ['set-cleanup', 'cleanup'],
-      ['set-fillers', 'fillers'],
-      ['set-commands', 'commands'],
-      ['set-capitalize', 'capitalize'],
-      ['set-smartlist', 'smartList'],
-      ['set-appstyles', 'appStyles']
-    ];
-    for (const [id, key] of toggles) {
-      $(id).addEventListener('change', (event) => {
-        void api.setSettings({ [key]: event.target.checked });
-      });
-    }
-
-    document.querySelectorAll('#theme-seg button').forEach((btn) => {
-      btn.addEventListener('click', () => { void api.setSettings({ theme: btn.dataset.theme }); });
-    });
-
-    $('engine-recheck').addEventListener('click', async () => {
-      const status = await api.recheckEngine();
-      app.status = status;
-      renderStatus();
-      renderSettingsSystem();
-      flash($('engine-recheck'), 'Checked');
-    });
-    $('open-data').addEventListener('click', () => { void api.openDataFolder(); });
-    $('open-repo').addEventListener('click', () => { void api.openRepo(); });
-  }
-
-  /* ---------- studio & global wiring ---------- */
-
-  function bindStudio() {
-    $('talk-pad').addEventListener('click', () => { void api.toggleDictation(); });
-    $('last-copy').addEventListener('click', async () => {
-      if (!app.last || !app.last.entry) return;
-      const text = app.last.entry.out || app.last.entry.raw;
-      if (!text) return;
-      const ok = await api.copyText(text);
-      if (ok) flash($('last-copy'), 'Copied');
-    });
-  }
-
-  function renderAll() {
-    if (!app.data) return;
-    applyTheme();
-    renderStatus();
-    renderHistory();
-    renderSettings();
-    renderSettingsSystem();
-    renderLast();
-  }
-
-  function onData(data) {
-    app.data = data;
-    if (!app.wordsDirty) resetDrafts();
-    if (!app.appRulesDirty) resetAppRules();
-    renderAll();
-  }
-
-  async function init() {
-    bindTabs();
-    bindStudio();
-    bindHistory();
-    bindWords();
-    bindSettings();
-    populateLanguages();
-
-    const initial = await api.getState();
-    app.status = initial.status;
-    app.last = initial.last;
-    app.version = initial.version;
-    app.dataFile = initial.dataFile;
-    app.data = initial.data;
-    resetDrafts();
-    resetAppRules();
-    renderAll();
-
-    api.onStatus(onStatus);
-    api.onLevel(onLevel);
-    api.onResult(onResult);
-    api.onData(onData);
-    api.onMics(onMics);
-
-    document.addEventListener('keydown', onCaptureKeyDown, true);
-    document.addEventListener('keyup', onCaptureKeyUp, true);
-
-    const media = window.matchMedia('(prefers-color-scheme: dark)');
-    if (media.addEventListener) {
-      media.addEventListener('change', () => {
-        if (app.data && app.data.settings.theme === 'system') applyTheme();
-      });
-    }
-
-    void refreshMics();
-    api.ready();
-  }
-
-  init().catch((err) => {
-    const dot = $('status-dot');
-    const text = $('status-text');
-    if (dot) dot.className = 'dot is-warn';
-    if (text) text.textContent = 'Startup error: ' + (err && err.message ? err.message : String(err));
+    openTab(buttons[next].dataset.tab, { focus: true });
   });
-})();
+}
+
+const historySearch = $('historySearch');
+if (historySearch) {
+  historySearch.addEventListener('input', () => {
+    app.historyQuery = historySearch.value || '';
+    renderHistory();
+  });
+}
+
+const groqKeyInput = $('groqKeyInput');
+if (groqKeyInput) {
+  groqKeyInput.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      const saveButton = document.querySelector('[data-action="save-groq"]');
+      if (saveButton) saveButton.click();
+    }
+  });
+  groqKeyInput.addEventListener('input', () => {
+    const node = $('groqKeyTestStatus');
+    if (node && (node.classList.contains('ok') || node.classList.contains('bad'))) setGroqTestStatus('');
+  });
+}
+
+const commandPreviewText = $('commandPreviewText');
+if (commandPreviewText) {
+  commandPreviewText.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
+      event.preventDefault();
+      const button = document.querySelector('[data-action="preview-insert"]');
+      if (button && !button.disabled) button.click();
+    }
+  });
+}
+
+const previewInput = $('previewInput');
+if (previewInput) {
+  previewInput.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
+      event.preventDefault();
+      const button = document.querySelector('[data-action="preview-cleanup"]');
+      if (button) button.click();
+    }
+  });
+}
+
+window.addEventListener('keydown', onCaptureKeyDown, true);
+window.addEventListener('keyup', onCaptureKeyUp, true);
+window.addEventListener('blur', onCaptureBlur);
+if (THEME_MEDIA && THEME_MEDIA.addEventListener) THEME_MEDIA.addEventListener('change', applyTheme);
+
+async function init() {
+  let statusFromEvent = null;
+  api.onStatus((status) => {
+    if (!app.initialized) {
+      statusFromEvent = status;
+      return;
+    }
+    applyStatus(status);
+  });
+
+  let initial;
+  try {
+    initial = await api.getState();
+  } catch (err) {
+    $('statusText').textContent = 'Could not load Yapp settings';
+    $('statusDot').className = 'status-dot error';
+    showToast('Could not load settings: ' + errorMessage(err), 6000);
+    return;
+  }
+
+  app.version = initial.version || '';
+  app.languageOptions = Array.isArray(initial.languageOptions) ? initial.languageOptions : [];
+  app.pendingSuggestions = initial.pendingSuggestions || null;
+  renderLanguageSelect();
+  applyData(initial.data || {});
+  if (initial.offline) app.offline = initial.offline;
+  renderOffline();
+  renderDictionary();
+  renderSnippets();
+  renderInstructions();
+  renderStats();
+  renderHistory();
+  renderSuggestions(app.pendingSuggestions);
+  renderCommandPreview(initial.commandPreview || null, { force: true });
+  renderUndo(initial.undo || null);
+  updateHoldWarnings();
+
+  api.onLevel(onLevel);
+  api.onResult(() => {
+    app.noticeDismissed = '';
+    renderNotice();
+  });
+  api.onData((data) => applyData(data));
+  api.onMics((list) => {
+    app.mics = Array.isArray(list) ? list : [];
+    renderMicOptions();
+  });
+  api.onOffline((status) => applyOffline(status));
+  api.onSuggestions((payload) => renderSuggestions(payload));
+  api.onCommandPreview((payload) => renderCommandPreview(payload));
+  api.onUndo((payload) => renderUndo(payload));
+
+  app.initialized = true;
+  if (statusFromEvent) applyStatus(statusFromEvent);
+  else if (initial.status) applyStatus(initial.status);
+  else applyStatus({});
+
+  renderMicOptions();
+  openTab('general');
+  api.ready();
+
+  try {
+    const mics = await api.listMics();
+    app.mics = Array.isArray(mics) ? mics : [];
+  } catch {
+    app.mics = [];
+  }
+  renderMicOptions();
+}
+
+void init();

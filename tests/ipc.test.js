@@ -46,16 +46,19 @@ test('overlay IPC only accepts the overlay renderer and calls the overlay API', 
     getState: () => ({}),
     ready: () => {},
     overlayStop: () => calls.push('stop'),
-    overlayCancel: () => calls.push('cancel')
+    overlayCancel: () => calls.push('cancel'),
+    overlayUndo: () => calls.push('undo')
   }, mainFile, overlayFile);
 
   ipc.emit('overlay:stop', fileEvent(overlayFile));
   ipc.emit('overlay:cancel', fileEvent(overlayFile));
+  ipc.emit('overlay:undo', fileEvent(overlayFile));
   ipc.emit('overlay:stop', fileEvent(mainFile));
   ipc.emit('overlay:cancel', fileEvent(mainFile));
+  ipc.emit('overlay:undo', fileEvent(mainFile));
   ipc.emit('overlay:stop', { senderFrame: { url: 'https://example.com/overlay.html' } });
 
-  assert.deepEqual(calls, ['stop', 'cancel']);
+  assert.deepEqual(calls, ['stop', 'cancel', 'undo']);
 });
 
 test('command key check is routed to the main process API', async () => {
@@ -77,6 +80,36 @@ test('command key check is routed to the main process API', async () => {
     () => ipc.invoke('keys:check-command', fileEvent(path.resolve('renderer/other.html')), []),
     /Untrusted sender/
   );
+});
+
+test('0.8 command, undo, instructions and key-test routes are trusted and routed', async () => {
+  const ipc = fakeIpcMain();
+  const mainFile = path.resolve('renderer/index.html');
+  const calls = [];
+  registerIpc(ipc, {
+    getState: () => ({}),
+    ready: () => {},
+    setInstructions: (list) => { calls.push(['instructions', list]); return list; },
+    testGroqKey: (payload) => { calls.push(['test-key', payload]); return { ok: true }; },
+    resolveCommandPreview: (payload) => { calls.push(['preview', payload]); return { ok: true }; },
+    undoLastRewrite: (payload) => { calls.push(['undo', payload]); return { ok: true }; },
+    dismissUndo: () => { calls.push(['dismiss-undo']); return true; }
+  }, mainFile);
+
+  await ipc.invoke('instructions:set', fileEvent(mainFile), [{ label: 'Formal', text: 'Make it formal.' }]);
+  await ipc.invoke('groq:test-key', fileEvent(mainFile), { key: '' });
+  await ipc.invoke('command:resolve', fileEvent(mainFile), { id: 'p1', action: 'copy', text: 'hello' });
+  await ipc.invoke('dictation:undo', fileEvent(mainFile), { source: 'main' });
+  await ipc.invoke('dictation:dismiss-undo', fileEvent(mainFile));
+  assert.deepEqual(calls, [
+    ['instructions', [{ label: 'Formal', text: 'Make it formal.' }]],
+    ['test-key', { key: '' }],
+    ['preview', { id: 'p1', action: 'copy', text: 'hello' }],
+    ['undo', { source: 'main' }],
+    ['dismiss-undo']
+  ]);
+  assert.throws(() => ipc.invoke('command:resolve', fileEvent(path.resolve('renderer/other.html')), {}), /Untrusted sender/);
+  assert.throws(() => ipc.invoke('groq:test-key', fileEvent(path.resolve('renderer/other.html')), {}), /Untrusted sender/);
 });
 
 test('overlay IPC is not registered without an overlay file', () => {

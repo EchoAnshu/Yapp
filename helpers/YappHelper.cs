@@ -12,14 +12,19 @@ namespace Yapp
     // Yapp helper: one small background process that owns the Windows pieces
     // Electron cannot do cleanly on its own.
     //
-    //   stdout: READY <0|1>, DOWN, UP, CANCEL, LEVEL <0-1000>, MICS_BEGIN,
-    //           MIC <index> <base64 name>, MICS_END, RECSTARTED, RECSTOPPED,
-    //           RECERROR <why>, PASTED, PASTEERR <why>, COPIED, COPYERR <why>,
+    //   stdout: READY <0|1>, DOWN [base64 exe\u001fname\u001ftitle\u001fpid\u001fhwnd],
+    //           UP, CANCEL, LEVEL <0-1000>, MICS_BEGIN, MIC <index> <base64 name>,
+    //           MICS_END, RECSTARTED, RECSTOPPED, RECERROR <why>, PASTED [id],
+    //           PASTEERR [id] <why>, COPIED [id], COPYERR [id] <why>,
+    //           TARGET <id> [base64 target], CURRENT <id> [base64 target],
+    //           FOCUSED <id>, FOCUSERR <id> <why>, UNDONE <id>,
     //           FOREGROUND <base64 exe\tname\ttitle>, SELECTION <base64 text>,
     //           SELECTION_EMPTY, ERROR <why>
     //   stdin:  SETKEY <vk,vk>, MICS, RECSTART <base64 path> <device>, RECSTOP,
-    //           CANCELARM <0|1>, PASTE <base64 text>, COPY <base64 text>,
-    //           GETSELECTION, ENTER, TAB, QUIT
+    //           CANCELARM <0|1>, TARGET <id>, CURRENT <id>, FOCUS <id> <base64 target>,
+    //           PASTE [-s] [id] <base64 text>, COPY [id] <base64 text>,
+    //           GETSELECTION, ENTER, TAB, UNDO [id], CUE <start|stop>, QUIT
+    //           (-s pastes with Ctrl+Shift+V for terminals)
     //
     // Talk-key downs/ups and Esc are swallowed only when they belong to the
     // configured talk chord while a recording is armed.
@@ -268,7 +273,8 @@ namespace Yapp
                                         if (AllHeld(chord) && !active)
                                         {
                                             active = true;
-                                            Emitter.Emit("DOWN");
+                                            string target = ForegroundTracker.CaptureEncoded();
+                                            Emitter.Emit(target.Length > 0 ? "DOWN " + target : "DOWN");
                                         }
                                     }
                                     else
@@ -749,11 +755,33 @@ namespace Yapp
         static extern int GetWindowText(IntPtr hWnd, StringBuilder text, int max);
         [DllImport("user32.dll", CharSet = CharSet.Unicode)]
         static extern int GetWindowTextLength(IntPtr hWnd);
+        [DllImport("user32.dll")]
+        static extern bool IsWindow(IntPtr hWnd);
+        [DllImport("user32.dll")]
+        static extern bool IsIconic(IntPtr hWnd);
+        [DllImport("user32.dll")]
+        static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+        [DllImport("user32.dll")]
+        static extern bool BringWindowToTop(IntPtr hWnd);
+        [DllImport("user32.dll")]
+        static extern bool SetForegroundWindow(IntPtr hWnd);
+        [DllImport("user32.dll")]
+        static extern void SwitchToThisWindow(IntPtr hWnd, bool fAltTab);
+
+        public class TargetInfo
+        {
+            public string Exe = "";
+            public string Name = "";
+            public string Title = "";
+            public int Pid = 0;
+            public IntPtr Hwnd = IntPtr.Zero;
+        }
 
         static int ownPid;
         static volatile bool running;
         static Thread thread;
         static string last = "";
+        static readonly object CaptureGate = new object();
 
         public static void SetOwnPid(int pid) { ownPid = pid; }
 
@@ -768,45 +796,319 @@ namespace Yapp
 
         public static void Stop() { running = false; }
 
+        static string SeparateTitle(string value)
+        {
+            string title = (value ?? "").Replace("\r", " ").Replace("\n", " ").Replace("\u001f", " ").Trim();
+            if (title.Length > 280) title = title.Substring(0, 280);
+            return title;
+        }
+
+        // Returns the foreground window unless Yapp itself owns it.
+        public static TargetInfo Capture()
+        {
+            try
+            {
+                IntPtr hwnd = GetForegroundWindow();
+                if (hwnd == IntPtr.Zero) return null;
+                uint pid;
+                GetWindowThreadProcessId(hwnd, out pid);
+                if (pid == 0 || (int)pid == ownPid) return null;
+                TargetInfo target = new TargetInfo();
+                target.Hwnd = hwnd;
+                target.Pid = (int)pid;
+                try
+                {
+                    using (Process p = Process.GetProcessById((int)pid))
+                    {
+                        target.Name = p.ProcessName ?? "";
+                        try { target.Exe = p.MainModule.FileName ?? ""; }
+                        catch { }
+                    }
+                }
+                catch { }
+                if (target.Name.Length == 0)
+                {
+                    try
+                    {
+                        using (Process p = Process.GetProcessById((int)pid)) target.Name = p.ProcessName ?? "";
+                    }
+                    catch { }
+                }
+                if (target.Name.Length == 0) return null;
+                if (target.Exe.Length == 0) target.Exe = target.Name + ".exe";
+                int len = GetWindowTextLength(hwnd);
+                StringBuilder sb = new StringBuilder(Math.Min(Math.Max(len, 0), 400) + 2);
+                try { GetWindowText(hwnd, sb, sb.Capacity); } catch { }
+                target.Title = SeparateTitle(sb.ToString());
+                return target;
+            }
+            catch { return null; }
+        }
+
+        public static string Encode(TargetInfo target)
+        {
+            if (target == null) return "";
+            string payload = target.Exe + "\u001f" + target.Name + "\u001f" + target.Title
+                + "\u001f" + target.Pid.ToString() + "\u001f" + target.Hwnd.ToInt64().ToString();
+            return Convert.ToBase64String(Encoding.UTF8.GetBytes(payload));
+        }
+
+        public static string CaptureEncoded()
+        {
+            lock (CaptureGate)
+            {
+                return Encode(Capture());
+            }
+        }
+
+        public static TargetInfo Decode(string encoded)
+        {
+            if (string.IsNullOrEmpty(encoded)) return null;
+            try
+            {
+                string[] parts = Encoding.UTF8.GetString(Convert.FromBase64String(encoded)).Split(new char[] { '\u001f' });
+                if (parts.Length < 5) return null;
+                int pid;
+                long hwnd;
+                if (!int.TryParse(parts[3], out pid) || !long.TryParse(parts[4], out hwnd) || hwnd == 0) return null;
+                TargetInfo target = new TargetInfo();
+                target.Exe = parts[0] ?? "";
+                target.Name = parts[1] ?? "";
+                target.Title = parts[2] ?? "";
+                target.Pid = pid;
+                target.Hwnd = new IntPtr(hwnd);
+                return target;
+            }
+            catch { return null; }
+        }
+
+        // Returns focus to a still-valid captured target after Yapp steps aside.
+        // Only call this when the foreground is not a different external app.
+        public static bool Focus(TargetInfo target, int timeoutMs)
+        {
+            try
+            {
+                if (target == null || target.Hwnd == IntPtr.Zero || !IsWindow(target.Hwnd)) return false;
+                if (GetForegroundWindow() == target.Hwnd) return true;
+                uint pid;
+                GetWindowThreadProcessId(target.Hwnd, out pid);
+                if (pid == 0 || (int)pid == ownPid || (target.Pid > 0 && (int)pid != target.Pid)) return false;
+                if (IsIconic(target.Hwnd)) ShowWindow(target.Hwnd, 9);
+                SwitchToThisWindow(target.Hwnd, true);
+                int deadline = Environment.TickCount + Math.Max(60, timeoutMs);
+                while (Environment.TickCount < deadline)
+                {
+                    if (GetForegroundWindow() == target.Hwnd) return true;
+                    Thread.Sleep(20);
+                }
+                ShowWindow(target.Hwnd, 5);
+                BringWindowToTop(target.Hwnd);
+                SetForegroundWindow(target.Hwnd);
+                deadline = Environment.TickCount + 250;
+                while (Environment.TickCount < deadline)
+                {
+                    if (GetForegroundWindow() == target.Hwnd) return true;
+                    Thread.Sleep(20);
+                }
+                return GetForegroundWindow() == target.Hwnd;
+            }
+            catch { return false; }
+        }
+
         static void Poll()
         {
             while (running)
             {
                 try
                 {
-                    IntPtr hwnd = GetForegroundWindow();
-                    if (hwnd != IntPtr.Zero)
+                    TargetInfo target = Capture();
+                    if (target != null)
                     {
-                        uint pid;
-                        GetWindowThreadProcessId(hwnd, out pid);
-                        if (pid != 0 && (int)pid != ownPid)
+                        // Legacy notification kept for older consumers.
+                        string legacy = target.Exe + "\t" + target.Name + "\t" + target.Title;
+                        if (legacy != last)
                         {
-                            string name = "";
-                            try
-                            {
-                                using (Process p = Process.GetProcessById((int)pid)) name = p.ProcessName;
-                            }
-                            catch { }
-                            if (name.Length > 0)
-                            {
-                                int len = GetWindowTextLength(hwnd);
-                                StringBuilder sb = new StringBuilder(Math.Min(Math.Max(len, 0), 300) + 2);
-                                try { GetWindowText(hwnd, sb, sb.Capacity); } catch { }
-                                string title = sb.ToString().Replace("\r", " ").Replace("\n", " ").Trim();
-                                if (title.Length > 200) title = title.Substring(0, 200);
-                                string exe = name + ".exe";
-                                string info = exe + "\t" + name + "\t" + title;
-                                if (info != last)
-                                {
-                                    last = info;
-                                    Emitter.Emit("FOREGROUND " + Convert.ToBase64String(Encoding.UTF8.GetBytes(info)));
-                                }
-                            }
+                            last = legacy;
+                            Emitter.Emit("FOREGROUND " + Convert.ToBase64String(Encoding.UTF8.GetBytes(legacy)));
                         }
                     }
                 }
                 catch { }
                 Thread.Sleep(180);
+            }
+        }
+    }
+
+    sealed class ClipboardSnapshot
+    {
+        [DllImport("user32.dll")]
+        static extern uint GetClipboardSequenceNumber();
+
+        IDataObject data;
+        string text = "";
+        bool empty;
+        bool valid;
+
+        public string Text { get { return text ?? ""; } }
+
+        public static uint Sequence()
+        {
+            try { return GetClipboardSequenceNumber(); } catch { return 0; }
+        }
+
+        static void OnSta(Action action)
+        {
+            Thread t = new Thread(delegate()
+            {
+                try { action(); } catch { }
+            });
+            t.SetApartmentState(ApartmentState.STA);
+            t.IsBackground = true;
+            t.Start();
+            t.Join(2500);
+        }
+
+        // Keeps every available clipboard format so text pasting can put back
+        // images, files and rich text too, not just plain text.
+        public static ClipboardSnapshot Capture()
+        {
+            ClipboardSnapshot snap = new ClipboardSnapshot();
+            OnSta(delegate()
+            {
+                try
+                {
+                    snap.text = Clipboard.ContainsText(TextDataFormat.UnicodeText)
+                        ? (Clipboard.GetText(TextDataFormat.UnicodeText) ?? "")
+                        : "";
+                    IDataObject current = Clipboard.GetDataObject();
+                    snap.valid = true;
+                    if (current == null) { snap.empty = true; return; }
+                    string[] formats = current.GetFormats(false);
+                    if (formats == null || formats.Length == 0) { snap.empty = true; return; }
+                    DataObject copy = new DataObject();
+                    int count = 0;
+                    for (int i = 0; i < formats.Length; i++)
+                    {
+                        try
+                        {
+                            object value = current.GetData(formats[i], false);
+                            if (value == null) continue;
+                            copy.SetData(formats[i], false, value);
+                            count++;
+                        }
+                        catch { }
+                    }
+                    if (count == 0) { snap.empty = true; return; }
+                    snap.data = copy;
+                }
+                catch
+                {
+                    snap.valid = false;
+                    snap.empty = false;
+                    snap.data = null;
+                }
+            });
+            return snap;
+        }
+
+        // Restore only while the clipboard still holds the text Yapp put there
+        // and its sequence number has not changed. If the user copied something
+        // newer, even the same text, leave their clipboard alone.
+        public bool RestoreIfText(string expected, uint expectedSequence)
+        {
+            if (!valid) return false;
+            for (int attempt = 0; attempt < 4; attempt++)
+            {
+                bool restored = false;
+                bool matched = false;
+                OnSta(delegate()
+                {
+                    try
+                    {
+                        if (expectedSequence != 0 && Sequence() != expectedSequence) return;
+                        string current = Clipboard.ContainsText(TextDataFormat.UnicodeText)
+                            ? (Clipboard.GetText(TextDataFormat.UnicodeText) ?? "")
+                            : "";
+                        if (current != expected) return;
+                        matched = true;
+                        if (empty) Clipboard.Clear();
+                        else Clipboard.SetDataObject(data, true);
+                        restored = true;
+                    }
+                    catch { restored = false; }
+                });
+                if (restored) return true;
+                if (!matched) return false;
+                Thread.Sleep(45);
+            }
+            return false;
+        }
+    }
+
+    // Short non-blocking tones for recording feedback. A tiny queue keeps the
+    // console input loop responsive even if cues arrive close together.
+    static class SoundCues
+    {
+        static readonly object Gate = new object();
+        static readonly Queue<string> Pending = new Queue<string>();
+        static readonly AutoResetEvent Signal = new AutoResetEvent(false);
+        static Thread worker;
+        static volatile bool running;
+
+        public static void Start()
+        {
+            if (worker != null) return;
+            running = true;
+            worker = new Thread(Loop);
+            worker.IsBackground = true;
+            worker.Start();
+        }
+
+        public static void Stop()
+        {
+            running = false;
+            try { Signal.Set(); } catch { }
+        }
+
+        public static void Play(string kind)
+        {
+            if (kind != "start" && kind != "stop") return;
+            lock (Gate)
+            {
+                Pending.Enqueue(kind);
+                if (Pending.Count > 4) Pending.Dequeue();
+            }
+            try { Signal.Set(); } catch { }
+        }
+
+        static void Loop()
+        {
+            while (running)
+            {
+                string next = null;
+                lock (Gate)
+                {
+                    if (Pending.Count > 0) next = Pending.Dequeue();
+                }
+                if (next == null)
+                {
+                    try { Signal.WaitOne(500); } catch { }
+                    continue;
+                }
+                try
+                {
+                    if (next == "start")
+                    {
+                        Console.Beep(740, 70);
+                        Console.Beep(988, 85);
+                    }
+                    else
+                    {
+                        Console.Beep(740, 65);
+                        Console.Beep(554, 95);
+                    }
+                }
+                catch { }
             }
         }
     }
@@ -834,7 +1136,7 @@ namespace Yapp
 
         const uint INPUT_KEYBOARD = 1;
         const uint KEYEVENTF_KEYUP = 0x0002;
-        const ushort VK_CONTROL = 0x11, VK_V = 0x56, VK_RETURN = 0x0D, VK_TAB = 0x09;
+        const ushort VK_CONTROL = 0x11, VK_SHIFT = 0x10, VK_V = 0x56, VK_Z = 0x5A, VK_RETURN = 0x0D, VK_TAB = 0x09;
         static readonly IntPtr Marker = new IntPtr(0x59415050);
 
         public static string GetClipboardText()
@@ -862,24 +1164,26 @@ namespace Yapp
         // never turns into unrelated clipboard data.
         public static string CopySelection()
         {
-            string before = GetClipboardText();
+            ClipboardSnapshot snapshot = ClipboardSnapshot.Capture();
+            string before = snapshot.Text;
             Send(new INPUT[] { Key(VK_CONTROL, false), Key(0x43, false), Key(0x43, true), Key(VK_CONTROL, true) });
             Thread.Sleep(140);
+            uint copiedSequence = ClipboardSnapshot.Sequence();
             string after = GetClipboardText();
             if (after == null || after.Length == 0 || after == before)
             {
-                if (after == null || after != before)
-                {
-                    if (before != null && before.Length > 0) SetClipboard(before);
-                }
+                if (after != null) snapshot.RestoreIfText(after, copiedSequence);
                 return null;
             }
             if (after.IndexOf('\0') >= 0) after = after.Replace("\0", "");
             if (after.Trim().Length == 0)
             {
-                if (before != null && before.Length > 0) SetClipboard(before);
+                snapshot.RestoreIfText(after, copiedSequence);
                 return null;
             }
+            // Put the original clipboard back now; the selected text is returned
+            // separately and does not need to sit on the clipboard while we think.
+            snapshot.RestoreIfText(after, copiedSequence);
             return after;
         }
 
@@ -926,12 +1230,31 @@ namespace Yapp
             Send(new INPUT[] { Key(vk, false), Key(vk, true) });
         }
 
-        public static bool Paste(string text)
+        public static bool Paste(string text, bool shiftV)
         {
+            ClipboardSnapshot snapshot = ClipboardSnapshot.Capture();
             if (!SetClipboard(text)) return false;
+            uint yappSequence = ClipboardSnapshot.Sequence();
             Thread.Sleep(45);
-            Send(new INPUT[] { Key(VK_CONTROL, false), Key(VK_V, false), Key(VK_V, true), Key(VK_CONTROL, true) });
+            if (shiftV)
+            {
+                Send(new INPUT[] {
+                    Key(VK_CONTROL, false), Key(VK_SHIFT, false), Key(VK_V, false),
+                    Key(VK_V, true), Key(VK_SHIFT, true), Key(VK_CONTROL, true)
+                });
+            }
+            else
+            {
+                Send(new INPUT[] { Key(VK_CONTROL, false), Key(VK_V, false), Key(VK_V, true), Key(VK_CONTROL, true) });
+            }
+            Thread.Sleep(300);
+            snapshot.RestoreIfText(text, yappSequence);
             return true;
+        }
+
+        public static void Undo()
+        {
+            Send(new INPUT[] { Key(VK_CONTROL, false), Key(VK_Z, false), Key(VK_Z, true), Key(VK_CONTROL, true) });
         }
     }
 
@@ -948,6 +1271,7 @@ namespace Yapp
             if (args != null && args.Length > 0) int.TryParse(args[0], out ownPid);
             ForegroundTracker.SetOwnPid(ownPid);
             Emitter.Start();
+            SoundCues.Start();
             KeyboardHook.Start();
             ForegroundTracker.Start();
             Emitter.Emit("READY " + (KeyboardHook.Available ? "1" : "0"));
@@ -970,6 +1294,7 @@ namespace Yapp
             try { ForegroundTracker.Stop(); } catch { }
             try { KeyboardHook.Stop(); } catch { }
             try { Recorder.Shutdown(); } catch { }
+            SoundCues.Stop();
             Emitter.Stop();
             Thread.Sleep(80);
             return 0;
@@ -1024,15 +1349,74 @@ namespace Yapp
                 {
                     KeyboardHook.SetCancelArmed(line.EndsWith("1"));
                 }
+                else if (line.StartsWith("TARGET "))
+                {
+                    string id = line.Substring(7).Trim();
+                    if (id.Length > 0)
+                    {
+                        string target = ForegroundTracker.CaptureEncoded();
+                        Emitter.Emit(target.Length > 0 ? "TARGET " + id + " " + target : "TARGET " + id);
+                    }
+                }
+                else if (line.StartsWith("CURRENT "))
+                {
+                    string id = line.Substring(8).Trim();
+                    if (id.Length > 0)
+                    {
+                        string target = ForegroundTracker.CaptureEncoded();
+                        Emitter.Emit(target.Length > 0 ? "CURRENT " + id + " " + target : "CURRENT " + id);
+                    }
+                }
+                else if (line.StartsWith("FOCUS "))
+                {
+                    string rest = line.Substring(6).Trim();
+                    int gap = rest.IndexOf(' ');
+                    string id = gap > 0 ? rest.Substring(0, gap) : rest;
+                    string encoded = gap > 0 ? rest.Substring(gap + 1).Trim() : "";
+                    if (id.Length > 0)
+                    {
+                        ForegroundTracker.TargetInfo target = ForegroundTracker.Decode(encoded);
+                        bool focused = ForegroundTracker.Focus(target, 400);
+                        Emitter.Emit(focused ? "FOCUSED " + id : "FOCUSERR " + id + " unavailable");
+                    }
+                }
                 else if (line.StartsWith("PASTE "))
                 {
-                    string text = DecodeBase64(line.Substring(6));
-                    Emitter.Emit(InputSender.Paste(text) ? "PASTED" : "PASTEERR clipboard busy");
+                    string rest = line.Substring(6).Trim();
+                    bool shiftV = false;
+                    if (rest.StartsWith("-s "))
+                    {
+                        shiftV = true;
+                        rest = rest.Substring(3).Trim();
+                    }
+                    string id = null;
+                    int gap = rest.IndexOf(' ');
+                    if (gap > 0)
+                    {
+                        id = rest.Substring(0, gap);
+                        rest = rest.Substring(gap + 1).Trim();
+                    }
+                    string text = DecodeBase64(rest);
+                    bool pasted = false;
+                    try { pasted = InputSender.Paste(text, shiftV); } catch { pasted = false; }
+                    if (id != null) Emitter.Emit(pasted ? "PASTED " + id : "PASTEERR " + id + " clipboard busy");
+                    else Emitter.Emit(pasted ? "PASTED" : "PASTEERR clipboard busy");
                 }
                 else if (line.StartsWith("COPY "))
                 {
-                    string text = DecodeBase64(line.Substring(5));
-                    Emitter.Emit(InputSender.SetClipboard(text) ? "COPIED" : "COPYERR clipboard busy");
+                    string rest = line.Substring(5).Trim();
+                    string id = null;
+                    int gap = rest.IndexOf(' ');
+                    if (gap > 0)
+                    {
+                        id = rest.Substring(0, gap);
+                        rest = rest.Substring(gap + 1).Trim();
+                    }
+                    string text = DecodeBase64(rest);
+                    bool copied = false;
+                    try { copied = InputSender.SetClipboard(text); } catch { copied = false; }
+                    if (id != null) Emitter.Emit(copied ? "COPIED " + id : "COPYERR " + id + " clipboard busy");
+                    else Emitter.Emit(copied ? "COPIED" : "COPYERR clipboard busy");
                 }
                 else if (line == "GETSELECTION")
                 {
@@ -1047,6 +1431,20 @@ namespace Yapp
                 else if (line == "TAB")
                 {
                     InputSender.Tap(0x09);
+                }
+                else if (line == "UNDO" || line.StartsWith("UNDO "))
+                {
+                    string undoId = line.Length > 5 ? line.Substring(5).Trim() : "";
+                    InputSender.Undo();
+                    if (undoId.Length > 0)
+                    {
+                        Thread.Sleep(150);
+                        Emitter.Emit("UNDONE " + undoId);
+                    }
+                }
+                else if (line == "CUE start" || line == "CUE stop")
+                {
+                    SoundCues.Play(line.Substring(4));
                 }
                 else if (line == "QUIT")
                 {

@@ -66,6 +66,17 @@ function codesToVks(codes) {
   return validateHoldKeys(codes).map(codeToVk);
 }
 
+function holdKeyWarnings(codes) {
+  const warnings = [];
+  const keys = validateHoldKeys(codes);
+  const numberKey = keys.find((code) => /^(?:Digit|Numpad)\d$/.test(code));
+  if (numberKey) warnings.push(keyName(numberKey) + ' can intercept ordinary typing. Use F8 or a modifier combination instead.');
+  else if (keys.some((code) => /^Key[A-Z]$/.test(code))) {
+    warnings.push('A single letter key can intercept ordinary typing. Use F8 or a modifier combination instead.');
+  }
+  return warnings;
+}
+
 const ACCEL_MODIFIERS = {
   ControlLeft: 'Control', ControlRight: 'Control',
   AltLeft: 'Alt', AltRight: 'Alt',
@@ -121,6 +132,7 @@ module.exports = {
   keyName,
   validateHoldKeys,
   codesToVks,
+  holdKeyWarnings,
   validateCommandKeys,
   codesToAccelerator,
   MAX_HOLD_KEYS

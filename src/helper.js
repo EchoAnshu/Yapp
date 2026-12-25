@@ -15,6 +15,25 @@ function decode(text) {
   return Buffer.from(String(text || ''), 'base64').toString('utf8');
 }
 
+function parseTarget(encoded) {
+  if (!encoded || encoded === '-') return null;
+  const decoded = decode(encoded);
+  const parts = decoded.split(decoded.includes('\u001f') ? '\u001f' : '\t');
+  const info = {
+    exe: parts[0] || '',
+    name: parts[1] || '',
+    title: String(parts[2] || '').slice(0, 300),
+    pid: parts.length > 3 ? Number(parts[3]) || 0 : 0,
+    hwnd: parts.length > 4 ? Number(parts[4]) || 0 : 0
+  };
+  return info.exe || info.name || info.title ? info : null;
+}
+
+function encodeTarget(target) {
+  const t = target || {};
+  return encode([t.exe || '', t.name || '', t.title || '', Number(t.pid) || 0, Number(t.hwnd) || 0].join('\u001f'));
+}
+
 class HelperClient extends EventEmitter {
   constructor(exePath) {
     super();
@@ -28,6 +47,133 @@ class HelperClient extends EventEmitter {
     this.restartTimer = null;
     this.micBuffer = null;
     this.foreground = null;
+    this.pending = new Map();
+    this.nextRequestId = 1;
+  }
+
+  rejectPending(reason) {
+    const entries = Array.from(this.pending.values());
+    this.pending.clear();
+    for (const entry of entries) {
+      if (entry.timer) clearTimeout(entry.timer);
+      if (entry.nullOnTimeout) entry.resolve(null);
+      else entry.reject(new Error(reason || 'Helper request canceled.'));
+    }
+  }
+
+  makeRequestId() {
+    return 'r' + (this.nextRequestId++);
+  }
+
+  registerRequest(kind, id, timeoutMs, options) {
+    const o = options || {};
+    return new Promise((resolve, reject) => {
+      let timer = null;
+      if (timeoutMs > 0) {
+        timer = setTimeout(() => {
+          if (this.pending.get(kind + ':' + id)) {
+            this.pending.delete(kind + ':' + id);
+            if (o.nullOnTimeout) resolve(null);
+            else reject(new Error(o.timeoutMessage || 'The voice helper did not respond in time.'));
+          }
+        }, timeoutMs);
+        if (timer.unref) timer.unref();
+      }
+      this.pending.set(kind + ':' + id, { resolve, reject, timer, nullOnTimeout: !!o.nullOnTimeout });
+    });
+  }
+
+  settleRequest(kind, id, ok, payload, legacyEvent, legacyErrorKind) {
+    const key = kind + ':' + id;
+    const request = id ? this.pending.get(key) : null;
+    if (request) {
+      this.pending.delete(key);
+      if (request.timer) clearTimeout(request.timer);
+      if (ok) {
+        if (kind === 'target' || kind === 'current') request.resolve(payload || null);
+        else if (kind === 'focus' || kind === 'undo') request.resolve(payload === true);
+        else request.resolve(true);
+      } else request.reject(new Error(payload || 'The voice helper could not complete that action.'));
+      return true;
+    }
+    if (!id) {
+      if (legacyEvent) this.emit(legacyEvent);
+      else if (legacyErrorKind) {
+        this.emit(legacyErrorKind, payload);
+        if (legacyErrorKind !== 'recerror') this.emit('log', (legacyErrorKind === 'pasteerr' ? 'PASTEERR ' : 'COPYERR ') + payload);
+      }
+      return true;
+    }
+    return false;
+  }
+
+  target(timeoutMs) {
+    if (!this.alive) return Promise.resolve(null);
+    const id = this.makeRequestId();
+    const promise = this.registerRequest('target', id, timeoutMs == null ? 1200 : timeoutMs, { nullOnTimeout: true });
+    if (!this.send('TARGET ' + id)) {
+      this.settleRequest('target', id, true, null);
+      return promise;
+    }
+    return promise;
+  }
+
+  current(timeoutMs) {
+    if (!this.alive) return Promise.resolve(null);
+    const id = this.makeRequestId();
+    const promise = this.registerRequest('current', id, timeoutMs == null ? 800 : timeoutMs, { nullOnTimeout: true });
+    if (!this.send('CURRENT ' + id)) {
+      this.settleRequest('current', id, true, null);
+      return promise;
+    }
+    return promise;
+  }
+
+  focusTarget(target, timeoutMs) {
+    if (!this.alive || !target || !Number(target.hwnd)) return Promise.resolve(false);
+    const id = this.makeRequestId();
+    const promise = this.registerRequest('focus', id, timeoutMs == null ? 800 : timeoutMs, { nullOnTimeout: true });
+    if (!this.send('FOCUS ' + id + ' ' + encodeTarget(target))) {
+      this.settleRequest('focus', id, true, false);
+      return promise;
+    }
+    return promise;
+  }
+
+  pasteAndWait(text, timeoutMs, options) {
+    if (!this.alive) return Promise.reject(new Error('Voice helper is not running.'));
+    const id = this.makeRequestId();
+    const shiftV = !!(options && options.ctrlShiftV);
+    const promise = this.registerRequest('paste', id, timeoutMs == null ? 4000 : timeoutMs, {
+      timeoutMessage: 'Paste timed out. Your text is on the clipboard.'
+    });
+    if (!this.send('PASTE ' + (shiftV ? '-s ' : '') + id + ' ' + encode(text))) {
+      this.settleRequest('paste', id, false, 'Paste could not be sent.');
+    }
+    return promise;
+  }
+
+  undoAndWait(timeoutMs) {
+    if (!this.alive) return Promise.resolve(false);
+    const id = this.makeRequestId();
+    const promise = this.registerRequest('undo', id, timeoutMs == null ? 1000 : timeoutMs, { nullOnTimeout: true });
+    if (!this.send('UNDO ' + id)) {
+      this.settleRequest('undo', id, true, false);
+      return promise;
+    }
+    return promise;
+  }
+
+  copyAndWait(text, timeoutMs) {
+    if (!this.alive) return Promise.reject(new Error('Voice helper is not running.'));
+    const id = this.makeRequestId();
+    const promise = this.registerRequest('copy', id, timeoutMs == null ? 3000 : timeoutMs, {
+      timeoutMessage: 'Copy timed out.'
+    });
+    if (!this.send('COPY ' + id + ' ' + encode(text))) {
+      this.settleRequest('copy', id, false, 'Copy could not be sent.');
+    }
+    return promise;
   }
 
   get alive() {
@@ -60,6 +206,7 @@ class HelperClient extends EventEmitter {
       if (this.proc !== proc) return;
       this.proc = null;
       this.ready = false;
+      this.rejectPending('Voice helper stopped.');
       this.emit('unavailable', err.message);
       if (!this.stopping) this.scheduleRestart();
     });
@@ -70,6 +217,7 @@ class HelperClient extends EventEmitter {
       this.ready = false;
       this.hookOk = false;
       this.foreground = null;
+      this.rejectPending('Voice helper stopped.');
       if (wasReady) this.emit('exit');
       if (!this.stopping) this.scheduleRestart();
     });
@@ -88,6 +236,7 @@ class HelperClient extends EventEmitter {
 
   stop() {
     this.stopping = true;
+    this.rejectPending('Voice helper stopped.');
     if (this.restartTimer) {
       clearTimeout(this.restartTimer);
       this.restartTimer = null;
@@ -113,6 +262,7 @@ class HelperClient extends EventEmitter {
     this.foreground = null;
     this.stopping = false;
     this.backoff = RESTART_MIN_MS;
+    this.rejectPending('Voice helper restarted.');
     if (this.restartTimer) {
       clearTimeout(this.restartTimer);
       this.restartTimer = null;
@@ -165,8 +315,18 @@ class HelperClient extends EventEmitter {
     return this.send('CANCELARM ' + (on ? '1' : '0'));
   }
 
-  paste(text) {
-    return this.send('PASTE ' + encode(text));
+  paste(text, options) {
+    const shiftV = !!(options && options.ctrlShiftV);
+    return this.send('PASTE ' + (shiftV ? '-s ' : '') + encode(text));
+  }
+
+  undo() {
+    return this.send('UNDO');
+  }
+
+  cue(kind) {
+    if (kind !== 'start' && kind !== 'stop') return false;
+    return this.send('CUE ' + kind);
   }
 
   copySelection() {
@@ -232,22 +392,30 @@ class HelperClient extends EventEmitter {
         break;
       }
       case 'RECERROR':
-      case 'PASTEERR':
-      case 'COPYERR':
       case 'ERROR': {
-        const kind = cmd === 'RECERROR' ? 'recerror' : cmd === 'PASTEERR' ? 'pasteerr' : cmd === 'COPYERR' ? 'copyerr' : 'error';
+        const kind = cmd === 'RECERROR' ? 'recerror' : 'error';
         this.emit(kind, rest);
         if (kind !== 'recerror') this.emit('log', cmd + ' ' + rest);
         break;
       }
+      case 'PASTEERR':
+      case 'COPYERR': {
+        const kind = cmd === 'PASTEERR' ? 'paste' : 'copy';
+        const errorKind = cmd === 'PASTEERR' ? 'pasteerr' : 'copyerr';
+        const gap = rest.indexOf(' ');
+        const id = gap < 0 ? rest : rest.slice(0, gap);
+        const reason = gap < 0 ? '' : rest.slice(gap + 1);
+        if (id && this.pending.has(kind + ':' + id)) {
+          this.settleRequest(kind, id, false, reason || cmd);
+        } else {
+          this.settleRequest(kind, '', false, rest, null, errorKind);
+        }
+        break;
+      }
       case 'FOREGROUND': {
-        const parts = decode(rest).split('\t');
-        const info = {
-          exe: parts[0] || '',
-          name: parts[1] || '',
-          title: parts.slice(2).join('\t').slice(0, 200)
-        };
-        if (info.exe || info.name) {
+        const parsed = parseTarget(rest);
+        if (parsed && (parsed.exe || parsed.name)) {
+          const info = { exe: parsed.exe, name: parsed.name, title: parsed.title };
           this.foreground = info;
           this.emit('foreground', info);
         }
@@ -259,13 +427,55 @@ class HelperClient extends EventEmitter {
       case 'SELECTION_EMPTY':
         this.emit('selection', '');
         break;
-      case 'DOWN':
+      case 'TARGET':
+      case 'CURRENT': {
+        const gap = rest.indexOf(' ');
+        const id = gap < 0 ? rest : rest.slice(0, gap);
+        const encoded = gap < 0 ? '' : rest.slice(gap + 1).trim();
+        if (id && this.pending.has(cmd.toLowerCase() + ':' + id)) {
+          this.settleRequest(cmd.toLowerCase(), id, true, encoded ? parseTarget(encoded) : null);
+        } else if (!id) {
+          this.emit('log', line);
+        }
+        break;
+      }
+      case 'PASTED':
+      case 'COPIED': {
+        const kind = cmd === 'PASTED' ? 'paste' : 'copy';
+        const id = rest.trim();
+        if (!id) this.settleRequest(kind, '', true, true, cmd.toLowerCase());
+        else if (!this.settleRequest(kind, id, true, true)) this.emit('log', line);
+        break;
+      }
+      case 'FOCUSED':
+      case 'FOCUSERR': {
+        const ok = cmd === 'FOCUSED';
+        const gap = rest.indexOf(' ');
+        const id = (gap < 0 ? rest : rest.slice(0, gap)).trim();
+        if (!id || !this.settleRequest('focus', id, true, ok)) this.emit('log', line);
+        break;
+      }
+      case 'UNDONE': {
+        const id = rest.trim();
+        if (!id || !this.settleRequest('undo', id, true, true)) this.emit('log', line);
+        break;
+      }
+      case 'DOWN': {
+        const info = rest ? parseTarget(rest) : null;
+        if (info) {
+          this.foreground = info;
+          this.emit('foreground', info);
+          this.emit('down', info);
+        } else {
+          this.foreground = null;
+          this.emit('down');
+        }
+        break;
+      }
       case 'UP':
       case 'CANCEL':
       case 'RECSTARTED':
       case 'RECSTOPPED':
-      case 'PASTED':
-      case 'COPIED':
         this.emit(cmd.toLowerCase());
         break;
       default:
@@ -281,4 +491,4 @@ class HelperClient extends EventEmitter {
   }
 }
 
-module.exports = { HelperClient };
+module.exports = { HelperClient, parseTarget };
