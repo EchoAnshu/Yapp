@@ -155,8 +155,166 @@ test('snippets are protected from rewriting and restored exactly with newlines',
   assert.equal(direct.text, 'Please add Best regards,\nAnshu\n  Founder now');
 });
 
-test('raw mode keeps the transcript unexpanded and collapses whitespace', () => {
+test('raw mode keeps the transcript unexpanded and preserves newlines', () => {
   const snippets = [{ trigger: 'sig', text: '  Line one\nLine two  ' }];
   const out = cleanText('prefix sig suffix', { mode: 'raw', snippets });
   assert.equal(out.text, 'prefix sig suffix');
+  assert.equal(
+    cleanText('1. Chai\n2. Coffee\n\n- Apple\n- Mango', { mode: 'raw' }).text,
+    '1. Chai\n2. Coffee\n\n- Apple\n- Mango'
+  );
+  assert.equal(cleanText('a   b\n\n\nc\td', { mode: 'raw' }).text, 'a b\n\nc d');
+});
+
+test('smart list regression: Hinglish ordinals and removed instruction lead', () => {
+  const raw = 'Ek list banao. Pehla chay, dusra kophi, teesra biskit, chautha chini, panchavi adrak.';
+  assert.equal(
+    cleanText(raw).text,
+    '1. Chay\n2. Kophi\n3. Biskit\n4. Chini\n5. Adrak'
+  );
+  assert.equal(
+    cleanText(raw, {
+      dictionary: [
+        { from: 'chay', to: 'Chai' },
+        { from: 'kophi', to: 'Coffee' },
+        { from: 'biskit', to: 'Biscuit' }
+      ]
+    }).text,
+    '1. Chai\n2. Coffee\n3. Biscuit\n4. Chini\n5. Adrak'
+  );
+  const allTen = 'List banao. Pehla one, dusra two, teesra three, chautha four, panchva five, chhatha six, saatva seven, aathva eight, nauva nine, dasva ten.';
+  assert.equal(
+    cleanText(allTen).text,
+    '1. One\n2. Two\n3. Three\n4. Four\n5. Five\n6. Six\n7. Seven\n8. Eight\n9. Nine\n10. Ten'
+  );
+  assert.equal(
+    cleanText('1. List banao, pehla chay, dusra kophi, teesra biskit, chautha chini, panchavi adrak.').text,
+    '1. Chay\n2. Kophi\n3. Biskit\n4. Chini\n5. Adrak'
+  );
+});
+
+test('smart list regression: ordinal markers, inconsistent numbering and prose preservation', () => {
+  const raw = 'Test no. 4, version no. 5th, Hello Patelites, Kaissa hai? Make and List, 1. Banana, 2. Apple, 3. Pomegranate, 5th, Mango.';
+  assert.equal(
+    cleanText(raw).text,
+    'Test no. 4, version no. 5th, Hello Patelites, Kaissa hai?\n\n1. Banana\n2. Apple\n3. Pomegranate\n4. Mango'
+  );
+});
+
+test('smart list regression: multiple lists, alphabetical markers and implicit continuation', () => {
+  const raw = 'Test No.1 Make and List. 1. Banana, 2. Chickpeas, 3. Apple, 4. Oats, 5. Honey.Make a bullet list. A. Mango, B. Potato, C. Banana, Apple, Guava.';
+  assert.equal(
+    cleanText(raw).text,
+    'Test No. 1\n\n1. Banana\n2. Chickpeas\n3. Apple\n4. Oats\n5. Honey\n\n- Mango\n- Potato\n- Banana\n- Apple\n- Guava'
+  );
+});
+
+test('smart list preserves complex single items without blind splitting', () => {
+  const spoken = 'Make a list: 1. Buy two apples and three oranges. 2. Research, design and implement the frontend. 3. Milk, preferably low-fat.';
+  assert.equal(
+    cleanText(spoken).text,
+    '1. Buy two apples and three oranges\n2. Research, design and implement the frontend\n3. Milk, preferably low-fat'
+  );
+  const existing = '1. Buy two apples and three oranges.\n2. Research, design and implement the frontend.\n3. Milk, preferably low-fat.';
+  assert.equal(cleanText(existing).text, existing);
+});
+
+test('smart list handles 10, 20 and 30 item lists with sequential numbering', () => {
+  for (const count of [10, 20, 30]) {
+    const raw = 'Make a list: ' + Array.from({ length: count }, (_, i) => (i + 1) + '. Item ' + (i + 1)).join(', ');
+    const expected = Array.from({ length: count }, (_, i) => (i + 1) + '. Item ' + (i + 1)).join('\n');
+    assert.equal(cleanText(raw).text, expected);
+  }
+});
+
+test('smart list regression: missing first ordinal and phonetic chaute/panchavi variants', () => {
+  assert.equal(
+    cleanText('Ek list banao chai dusra kophi teesra bisket chaute chini panchva adrak.').text,
+    '1. Chai\n2. Kophi\n3. Bisket\n4. Chini\n5. Adrak'
+  );
+  assert.equal(
+    cleanText('Ek list banao pehla chai dusra kophi teesra bisket chaute chini panchavi adrak.', {
+      dictionary: [
+        { from: 'kophi', to: 'Coffee' },
+        { from: 'bisket', to: 'Biscuit' }
+      ]
+    }).text,
+    '1. Chai\n2. Coffee\n3. Biscuit\n4. Chini\n5. Adrak'
+  );
+});
+
+test('smart list regression: single newline between items and blank line between independent lists', () => {
+  assert.equal(
+    cleanText('1. Banana\n\n2. Apples\n\n3. Guava\n\n- Milk\n\n- Jaggery\n\n- Guava').text,
+    '1. Banana\n2. Apples\n3. Guava\n\n- Milk\n- Jaggery\n- Guava'
+  );
+  assert.equal(
+    cleanText('1. Banana\n\n2. Apples\n\n1. Milk\n\n2. Jaggery').text,
+    '1. Banana\n2. Apples\n\n1. Milk\n2. Jaggery'
+  );
+  assert.equal(
+    cleanText('First paragraph.\n\nSecond paragraph.').text,
+    'First paragraph.\n\nSecond paragraph.'
+  );
+  assert.equal(
+    cleanText('1. Banana\n\n2. Apples\n\n3. Guava\n\n\n- Milk\n\n- Jaggery', { mode: 'raw' }).text,
+    '1. Banana\n2. Apples\n3. Guava\n\n- Milk\n- Jaggery'
+  );
+});
+
+test('smart list regression: backtracking corrections inside lists', () => {
+  assert.equal(
+    cleanText('1. Banana\n2. Apple\n3. Milk. Change the milk and replace it with strawberry').text,
+    '1. Banana\n2. Apple\n3. Strawberry'
+  );
+  assert.equal(
+    cleanText('Make a list: 1. Banana 2. Apple 3. Milk. Change the milk and replace it with strawberry').text,
+    '1. Banana\n2. Apple\n3. Strawberry'
+  );
+  assert.equal(
+    cleanText('Make a list: 1. Banana 2. Apple 3. Milk. Change milk to strawberry').text,
+    '1. Banana\n2. Apple\n3. Strawberry'
+  );
+  assert.equal(
+    cleanText('Make a list: 1. Banana 2. Apple 3. Milk. Replace milk with strawberry').text,
+    '1. Banana\n2. Apple\n3. Strawberry'
+  );
+  assert.equal(
+    cleanText('Make a list: 1. Banana 2. Apple 3. Milk. Actually, make it strawberry').text,
+    '1. Banana\n2. Apple\n3. Strawberry'
+  );
+  assert.equal(
+    cleanText('1. Banana\n2. Apple\n3. Milk. Actually, make it strawberry').text,
+    '1. Banana\n2. Apple\n3. Strawberry'
+  );
+  assert.equal(
+    cleanText('Make a list: 1. Banana 2. Apple 3. Milk. Replace item number three with strawberry').text,
+    '1. Banana\n2. Apple\n3. Strawberry'
+  );
+  assert.equal(
+    cleanText('1. Banana\n2. Apple\n3. Milk\nReplace item number three with strawberry').text,
+    '1. Banana\n2. Apple\n3. Strawberry'
+  );
+  assert.equal(
+    cleanText('Make a list: 1. Banana 2. Apple 3. Milk. Milk ki jagah strawberry kar do').text,
+    '1. Banana\n2. Apple\n3. Strawberry'
+  );
+  assert.equal(
+    cleanText('Make a list: 1. Banana 2. Apple 3. Milk. Milk hata ke strawberry daal do').text,
+    '1. Banana\n2. Apple\n3. Strawberry'
+  );
+});
+
+test('list backtracking: Hinglish correction after a spoken list line', () => {
+  assert.equal(
+    cleanText('One laptop, two keyboard, three mouse.\nKeyboard ki jagah headphones kar do.').text,
+    '1. Laptop\n2. Headphones\n3. Mouse'
+  );
+});
+
+test('list backtracking: multiple independent corrections preserve technical symbols', () => {
+  assert.equal(
+    cleanText('One Python, two Java, three JavaScript.\nReplace Java with C++. Replace Python with Rust.').text,
+    '1. Rust\n2. C++\n3. JavaScript'
+  );
 });

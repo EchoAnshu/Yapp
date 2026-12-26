@@ -2,14 +2,20 @@
 
 const { validateHoldKeys, validateCommandKeys } = require('./keys');
 const { sanitizeHistory } = require('./history');
-const { LANGUAGES, whisperLanguage } = require('./language');
+const { LANGUAGES, OUTPUT_LANGUAGES, WRITING_STYLES, whisperLanguage } = require('./language');
 
 const THEMES = ['system', 'light', 'dark'];
 const ENGINES = ['local', 'groq'];
 const GROQ_MODELS = ['whisper-large-v3', 'whisper-large-v3-turbo'];
 const HINGLISH_OUTPUTS = ['english', 'roman'];
 const STYLES = ['clean', 'raw', 'email', 'chat', 'notes', 'prompt', 'developer'];
+const WRITING_STYLE_ALIASES = { clean: 'natural', email: 'professional', chat: 'casual' };
 const TALK_MODES = ['toggle', 'hold'];
+
+function normalizeWritingStyle(value) {
+  if (WRITING_STYLES.includes(value)) return value;
+  return WRITING_STYLE_ALIASES[value] || '';
+}
 
 const LIMITS = {
   micName: 120,
@@ -31,6 +37,8 @@ const DEFAULT_SETTINGS = {
   micName: '',
   language: 'en',
   hinglishOutput: 'english',
+  outputLanguage: 'auto',
+  writingStyle: 'auto',
   engine: 'groq',
   groqModel: 'whisper-large-v3',
   handsFree: true,
@@ -72,6 +80,17 @@ function sanitizeSettings(input, base) {
   // inside the helper hook, so refuse it instead of registering a broken combo.
   if (commandKeys.length && effectiveHold.every((code) => commandKeys.includes(code))) commandKeys = [];
   const rawMic = pick('micName');
+  let writingStyle = 'auto';
+  if ('writingStyle' in src) {
+    writingStyle = normalizeWritingStyle(src.writingStyle) || 'auto';
+  } else if ('style' in src) {
+    const migrated = normalizeWritingStyle(src.style);
+    if (migrated === 'natural') writingStyle = 'auto';
+    else if (migrated) writingStyle = migrated;
+    else if (isPlainObject(base) && 'writingStyle' in base) writingStyle = normalizeWritingStyle(base.writingStyle) || 'auto';
+  } else if (isPlainObject(base) && 'writingStyle' in base) {
+    writingStyle = normalizeWritingStyle(base.writingStyle) || 'auto';
+  }
   return {
     holdKeys: holdKeys.length ? holdKeys : DEFAULT_SETTINGS.holdKeys.slice(),
     talkMode: oneOf(pick('talkMode'), TALK_MODES, 'toggle'),
@@ -79,6 +98,8 @@ function sanitizeSettings(input, base) {
     micName: (typeof rawMic === 'string' ? rawMic : '').trim().slice(0, LIMITS.micName),
     language: oneOf(pick('language'), LANGUAGES, 'en'),
     hinglishOutput: oneOf(pick('hinglishOutput'), HINGLISH_OUTPUTS, 'english'),
+    outputLanguage: oneOf(pick('outputLanguage'), OUTPUT_LANGUAGES, 'auto'),
+    writingStyle,
     engine: oneOf(pick('engine'), ENGINES, 'groq'),
     groqModel: oneOf(pick('groqModel'), GROQ_MODELS, GROQ_MODELS[0]),
     handsFree: bool(src.handsFree, bool(cur.handsFree, true)),
@@ -104,11 +125,15 @@ function sanitizeAppOverrides(list) {
   for (const item of Array.isArray(list) ? list : []) {
     if (!isPlainObject(item)) continue;
     const app = String(item.app == null ? '' : item.app).trim().slice(0, LIMITS.pairKey);
-    const style = oneOf(item.style, STYLES, '');
-    if (!app || !style) continue;
-    const existing = out.findIndex((rule) => rule.app.toLowerCase() === app.toLowerCase());
-    if (existing >= 0) out[existing] = { app, style };
-    else out.push({ app, style });
+    const rawLanguage = item.language != null ? item.language : item.outputLanguage;
+    const language = oneOf(rawLanguage, OUTPUT_LANGUAGES, '');
+    const rawStyle = item.style != null ? item.style : item.writingStyle;
+    const style = normalizeWritingStyle(rawStyle);
+    if (!app || (!language && !style)) continue;
+    const rule = { app, language: language || 'auto', style: style || 'auto' };
+    const existing = out.findIndex((entry) => entry.app.toLowerCase() === app.toLowerCase());
+    if (existing >= 0) out[existing] = rule;
+    else out.push(rule);
     if (out.length >= LIMITS.appRules) break;
   }
   return out;
@@ -169,14 +194,17 @@ function sanitizeData(raw) {
 module.exports = {
   DEFAULT_SETTINGS,
   LANGUAGES,
+  OUTPUT_LANGUAGES,
   THEMES,
   ENGINES,
   GROQ_MODELS,
   HINGLISH_OUTPUTS,
   STYLES,
+  WRITING_STYLES,
   TALK_MODES,
   LIMITS,
   whisperLanguage,
+  normalizeWritingStyle,
   sanitizeSettings,
   sanitizeDictionary,
   sanitizeSnippets,

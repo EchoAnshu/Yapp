@@ -24,6 +24,11 @@ const {
 
 const KEY = 'gsk_' + 'A1b2C3d4E5'.repeat(4);
 
+test('Groq chat uses the current endpoint and supported model', () => {
+  assert.equal(GROQ_CHAT_URL, 'https://api.groq.com/openai/v1/chat/completions');
+  assert.equal(GROQ_CHAT_MODEL, 'openai/gpt-oss-120b');
+});
+
 function fakeResponse(status, body) {
   return { ok: status >= 200 && status < 300, status, text: async () => body };
 }

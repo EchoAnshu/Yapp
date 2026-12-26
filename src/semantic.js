@@ -1,8 +1,23 @@
 'use strict';
 
-const { STYLES } = require('./config');
+const { STYLES, normalizeWritingStyle } = require('./config');
 const { profileForStyle } = require('./apps');
 const { cleanRewrite } = require('./cloud');
+
+const WRITING_STYLE_TO_INTERNAL = {
+  natural: 'clean',
+  casual: 'chat',
+  professional: 'email',
+  notes: 'notes',
+  prompt: 'prompt',
+  developer: 'developer',
+  raw: 'raw'
+};
+
+function internalStyle(value) {
+  const style = normalizeWritingStyle(value);
+  return WRITING_STYLE_TO_INTERNAL[style] || '';
+}
 
 const SUGGESTIONS_SENTINEL = '<<<YAPP_SUGGESTIONS>>>';
 const MAX_SUGGESTIONS = 5;
@@ -47,6 +62,16 @@ const PROFILE_SPECS = {
     style: 'chat',
     name: 'Telegram message',
     instruction: 'Write the dictation as a natural Telegram message. Keep it concise, conversational, and true to the speaker\'s tone. Preserve names, numbers, links, and emoji only if spoken. Do not add a greeting or sign-off unless spoken.'
+  },
+  discord: {
+    style: 'chat',
+    name: 'Discord message',
+    instruction: 'Write the dictation as a natural Discord message. Keep it concise, conversational, and true to the speaker\'s tone. Preserve names, numbers, links, and emoji only if spoken. Do not add a greeting or sign-off unless spoken.'
+  },
+  instagram: {
+    style: 'chat',
+    name: 'Instagram message',
+    instruction: 'Write the dictation as a natural Instagram message. Keep it concise, conversational, and true to the speaker\'s tone. Preserve names, numbers, links, and emoji only if spoken. Do not add a greeting or sign-off unless spoken.'
   },
   notes: {
     style: 'notes',
@@ -93,6 +118,9 @@ const PROFILE_SPECS = {
 const TRANSLATE_TASK =
   'Translate the Hindi/Hinglish transcript into clear, natural English. The transcript may mix Hindi (written in Roman letters or Devanagari) with English words. Preserve names, numbers, dates, URLs, code, and established English terms accurately. Do not apply a writing style, add a greeting or sign-off, or clean up more than the translation needs. Keep the speaker\'s intended meaning, order, and details.';
 
+const HINGLISH_CORRECT_TASK =
+  'Correct the Roman Hinglish transcript in place without translating it. Keep Hindi words in natural Roman Hinglish. Fix contextual spelling mistakes and phonetic transliterations so English words and loanwords use standard English spelling instead of being spelled the way they sound; do not mechanically transliterate English words. Also fix obvious contextual Hindi spelling or inflection slips when the intended word is clear. Preserve Indian names, place names, technical terms, identifiers, and symbols exactly. Keep the speaker\'s intended meaning, details, order, and tone.';
+
 function specFor(profile, style) {
   const fromProfile = PROFILE_SPECS[profile];
   if (fromProfile) return fromProfile;
@@ -107,16 +135,26 @@ function planSemantic(options) {
   const o = options || {};
   const settings = o.settings && typeof o.settings === 'object' ? o.settings : {};
   const context = o.context && typeof o.context === 'object' ? o.context : {};
-  const style = STYLES.includes(context.style) ? context.style : STYLES.includes(settings.style) ? settings.style : 'clean';
+  const contextStyle = internalStyle(context.writingStyle) || internalStyle(context.style);
+  const settingStyle = internalStyle(settings.writingStyle);
+  const legacyStyle = STYLES.includes(settings.style) ? settings.style : '';
+  const style = STYLES.includes(contextStyle)
+    ? contextStyle
+    : STYLES.includes(settingStyle)
+      ? settingStyle
+      : STYLES.includes(legacyStyle)
+        ? legacyStyle
+        : 'clean';
   const profile = context.profile && PROFILE_SPECS[context.profile] ? context.profile : profileForStyle(style);
   const spec = specFor(profile, style);
   const translate = !!o.hinglishActive;
+  const correctHinglish = !translate && (!!o.hinglishCorrect || !!o.hinglishRoman);
   const cleanup = settings.cleanup !== false;
   const semantic = settings.semantic !== false;
   const mode = cleanup && spec.style !== 'raw' ? 'clean' : 'raw';
   const applyStyle = cleanup && semantic && spec.style !== 'clean' && spec.style !== 'raw';
-  return {
-    needsSemantic: translate || applyStyle,
+  const plan = {
+    needsSemantic: translate || correctHinglish || applyStyle,
     translate,
     applyStyle,
     style: spec.style,
@@ -124,6 +162,11 @@ function planSemantic(options) {
     contextLabel: spec.name,
     mode
   };
+  if (correctHinglish) plan.correctHinglish = true;
+  else if (!translate && (context.outputLanguage === 'preserve' || context.outputLanguage === 'hinglish')) {
+    plan.preserveLanguage = true;
+  }
+  return plan;
 }
 
 function dictionaryHints(dictionary) {
@@ -153,12 +196,19 @@ function buildSemanticPrompt(plan, text, options) {
   system.push('Return only the final text. No explanation, preamble, quotes, headings added by you, or Markdown code fences.');
 
   if (p.translate) system.push('TASK: ' + TRANSLATE_TASK);
+  else if (p.correctHinglish) system.push('TASK: ' + HINGLISH_CORRECT_TASK);
   if (p.applyStyle) {
     const spec = specFor(p.profile, p.style);
-    system.push('TASK: ' + spec.instruction);
-    if (p.translate) system.push('Write the final English result in this style; combine the translation and the writing task in one output.');
+    if (p.correctHinglish) {
+      system.push('ALSO: ' + spec.instruction);
+      system.push('Keep the final result in Roman Hinglish in this style; combine the spelling correction and the writing task in one output.');
+    } else {
+      system.push('TASK: ' + spec.instruction);
+      if (p.translate) system.push('Write the final English result in this style; combine the translation and the writing task in one output.');
+      else if (p.preserveLanguage) system.push('Keep the speaker\'s original language and script; do not translate.');
+    }
   }
-  if (!p.translate && !p.applyStyle) system.push('TASK: ' + PROFILE_SPECS.clean.instruction);
+  if (!p.translate && !p.correctHinglish && !p.applyStyle) system.push('TASK: ' + PROFILE_SPECS.clean.instruction);
 
   const placeholders = /\[\[YAPP_SNIPPET_\d+\]\]/.test(input);
   if (placeholders) {
@@ -166,7 +216,7 @@ function buildSemanticPrompt(plan, text, options) {
   }
 
   if (o.smartList !== false) {
-    system.push('If the transcript explicitly dictates a numbered list, bullet list, or checklist in English or Hinglish (such as "first/second", "number 1/2", "bullet", "pehla/dusra", "ek/do/teen", "list banao", or "points mein likho"), format those items as a clean Markdown list. Keep normal quantities in sentences as prose.');
+    system.push('If the transcript dictates one or more lists in English or Hinglish (such as "make a list", "make and list", "make a bullet list", "list banao", "points mein likho", ordinals like "1st/2nd/5th" or "pehla/dusra/teesra/chautha/chaute/panchva/panchavi", alphabetical markers like "A./B./C.", or "bullet"), remove the list-creation instruction phrases, keep surrounding prose and numbers outside list boundaries untouched, use exactly one newline between consecutive items and one blank line between independent lists, use sequential numbering starting at 1 for each numbered list (even when spoken numbers skip), continue a list when explicit markers stop mid-enumeration, apply spoken list corrections (such as "change X to Y", "replace X with Y", "replace item number three with Y", "X ki jagah Y kar do", "X hata ke Y daal do", or "actually make it Y") and remove the correction instruction, and never split complex single items that contain commas or "and". Fix obvious transcription typos within list items when context is clear without inventing missing items.');
   }
 
   const hints = dictionaryHints(o.dictionary);
@@ -250,6 +300,7 @@ module.exports = {
   SUGGESTIONS_SENTINEL,
   MAX_SUGGESTIONS,
   TRANSLATE_TASK,
+  HINGLISH_CORRECT_TASK,
   specFor,
   planSemantic,
   buildSemanticPrompt,

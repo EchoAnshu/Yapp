@@ -15,7 +15,7 @@ const { analyzeWav, isSilent } = require('./audio');
 const { transcribe } = require('./whisper');
 const { EngineServer } = require('./engine');
 const { transcribeGroq, rewriteGroq, writeGroq, testGroqKey: testGroqKeyRequest, cleanKey, GROQ_CONSOLE_URL } = require('./cloud');
-const { resolveContext, resolveStyle, describeApp, pasteShortcutFor } = require('./apps');
+const { resolveAppPolicy, describeApp, pasteShortcutFor } = require('./apps');
 const { resolveCommandInstruction } = require('./command');
 const { sameTarget, hasWindowIdentity, legacyForegroundTarget, resolvePasteTarget } = require('./target');
 const { planSemantic, buildSemanticPrompt, parseSemanticResponse } = require('./semantic');
@@ -206,7 +206,7 @@ function run() {
       fullscreenable: false,
       skipTaskbar: true,
       alwaysOnTop: true,
-      focusable: false,
+      focusable: true,
       hasShadow: false,
       roundedCorners: false,
       title: 'Yapp',
@@ -516,7 +516,7 @@ function run() {
     const modelPath = modelForLanguage();
     const cloud = { mode: settings.engine, model: settings.groqModel, hasKey: !!store.data.cloudKey };
     const appInfo = legacyForegroundTarget(helper);
-    const context = resolveContext(settings, appInfo);
+    const context = resolveAppPolicy(settings, appInfo);
     return {
       phase: state.phase === 'idle' && busy ? 'processing' : state.phase,
       locked: state.locked,
@@ -531,6 +531,10 @@ function run() {
       detectedProfile: context.profile,
       detectedLabel: context.label || '',
       detectedSource: context.source,
+      detectedWritingStyle: context.writingStyle,
+      detectedLanguage: context.outputLanguage,
+      detectedLanguageSource: context.languageSource,
+      detectedWritingStyleSource: context.writingStyleSource,
       commandShortcutOk: SMOKE ? true : commandShortcutOk,
       engine: {
         cliPath: engine.cliPath,
@@ -754,13 +758,17 @@ function run() {
     return next;
   }
 
-  function cleanOptions(appInfo, englishOutput) {
+  function cleanOptions(context, englishOutput) {
     const s = store.data.settings;
-    const style = resolveStyle(s, appInfo || null);
+    const policy = context && typeof context === 'object' && context.style
+      ? context
+      : resolveAppPolicy(s, null);
+    const style = policy.style;
     const english =
       typeof englishOutput === 'boolean'
         ? englishOutput
-        : s.language === 'en' || s.language === 'auto' || (s.language === 'hinglish' && s.hinglishOutput === 'english');
+        : policy.outputLanguage === 'english' ||
+          (policy.outputLanguage === 'preserve' && (s.language === 'en' || s.language === 'auto'));
     return {
       mode: !s.cleanup || style === 'raw' ? 'raw' : 'clean',
       style,
@@ -959,8 +967,10 @@ function run() {
     let notice = '';
     try {
       const settings = store.data.settings;
+      const context = resolveAppPolicy(settings, appInfo);
       const prompt = buildPrompt();
       let raw = '';
+      let sourceDevanagari = false;
       if (settings.engine === 'groq') {
         raw = await transcribeGroq({
           apiKey: await cloudKey(),
@@ -1003,7 +1013,10 @@ function run() {
         if (q) failQuick(q, message);
         return;
       }
-      if (shouldRomanize(settings.language, raw)) raw = toLatin(raw);
+      sourceDevanagari = /[\u0900-\u097F]/.test(String(raw || ''));
+      if (shouldRomanize(settings.language, raw) || (context.outputLanguage === 'hinglish' && sourceDevanagari)) {
+        raw = toLatin(raw);
+      }
       const rawTranscript = raw;
 
       let text = '';
@@ -1043,47 +1056,61 @@ function run() {
         }
       } else {
         const cloudKeyAvailable = !!store.data.cloudKey;
-        const hinglishPlan = hinglishOutputPlan(settings, cloudKeyAvailable);
+        const hinglishPlan = hinglishOutputPlan(settings, cloudKeyAvailable, {
+          outputLanguage: context.outputLanguage,
+          romanized: sourceDevanagari
+        });
         const hinglishActive = hinglishPlan === 'convert';
-        const context = resolveContext(settings, appInfo);
-        const plan = planSemantic({ settings, context, hinglishActive });
+        const hinglishCorrect = hinglishPlan === 'correct';
+        const hinglishRequest = hinglishActive || hinglishCorrect;
+        const keptSpoken = hinglishPlan === 'keep-roman' || hinglishPlan === 'keep-source';
+        const plan = planSemantic({ settings, context, hinglishActive, hinglishCorrect });
         let semanticDone = false;
 
-        if (plan.needsSemantic) {
-          if (!cloudKeyAvailable) {
-            if (hinglishActive) notice = 'Kept Roman Hinglish. Add a Groq API key in Settings to convert it to English.';
-          } else {
-            try {
-              const pre = extractTrailingEnter(raw);
-              const protectedInput = protectSnippets(pre.text, store.data.snippets);
-              const prompts = buildSemanticPrompt(plan, protectedInput.text, { dictionary: store.data.dictionary, smartList: settings.smartList });
-              const rewritten = await writeGroq({
-                apiKey: await cloudKey(),
-                system: prompts.system,
-                user: prompts.user
-              });
-              const parsed = parseSemanticResponse(rewritten);
-              const restored = restoreSnippets(parsed.text, protectedInput.slots);
-              if (!restored.ok) throw new Error('The writing model dropped a snippet placeholder.');
-              const post = extractTrailingEnter(restored.text);
-              const finalText = cleanText(post.text, { mode: 'raw' }).text;
-              const finalEnter = pre.enter || post.enter;
-              if (!finalText && !finalEnter) throw new Error('The writing model returned an empty result.');
-              text = finalText;
-              enter = finalEnter;
-              mode = plan.mode === 'raw' ? 'raw' : 'clean';
-              semanticDone = true;
-              if (parsed.suggestions.length) offerSuggestions(parsed.suggestions);
-            } catch (err) {
-              const message = err && err.message ? err.message : String(err);
-              notice = hinglishActive ? 'Kept Roman Hinglish. ' + message : 'Used local formatting. ' + message;
-            }
+        if (!cloudKeyAvailable) {
+          if (hinglishPlan === 'keep-source') {
+            notice = 'Kept the original text. Add a Groq API key in Settings to translate or correct it.';
+          } else if (hinglishPlan === 'keep-roman') {
+            notice = 'Kept Roman text. Add a Groq API key in Settings to translate or correct it.';
+          } else if (plan.needsSemantic && plan.applyStyle) {
+            notice = 'Used local formatting. Add a Groq API key in Settings to enable AI rewriting.';
+          }
+        } else if (plan.needsSemantic) {
+          try {
+            const pre = extractTrailingEnter(raw);
+            const protectedInput = protectSnippets(pre.text, store.data.snippets);
+            const prompts = buildSemanticPrompt(plan, protectedInput.text, {
+              dictionary: store.data.dictionary,
+              smartList: settings.smartList,
+              suggestCorrections: !hinglishRequest
+            });
+            const rewritten = await writeGroq({
+              apiKey: await cloudKey(),
+              system: prompts.system,
+              user: prompts.user
+            });
+            const parsed = parseSemanticResponse(rewritten);
+            const restored = restoreSnippets(parsed.text, protectedInput.slots);
+            if (!restored.ok) throw new Error('The writing model dropped a snippet placeholder.');
+            const post = extractTrailingEnter(restored.text);
+            const finalText = cleanText(post.text, { mode: 'raw' }).text;
+            const finalEnter = pre.enter || post.enter;
+            if (!finalText && !finalEnter) throw new Error('The writing model returned an empty result.');
+            text = finalText;
+            enter = finalEnter;
+            mode = plan.mode === 'raw' ? 'raw' : 'clean';
+            semanticDone = true;
+            if (!hinglishRequest && parsed.suggestions.length) offerSuggestions(parsed.suggestions);
+          } catch (err) {
+            const message = err && err.message ? err.message : String(err);
+            const keptLabel = /[\u0900-\u097F]/.test(String(raw || '')) ? 'Kept the original text. ' : 'Kept Roman Hinglish. ';
+            notice = hinglishRequest ? keptLabel + message : 'Used local formatting. ' + message;
           }
         }
 
         if (!semanticDone) {
-          const englishOutput = hinglishActive ? false : null;
-          const cleaned = cleanText(raw, cleanOptions(appInfo, englishOutput));
+          const englishOutput = hinglishRequest || keptSpoken ? false : null;
+          const cleaned = cleanText(raw, cleanOptions(context, englishOutput));
           text = cleaned.text;
           enter = cleaned.enter;
           mode = settings.cleanup && context.style !== 'raw' ? 'clean' : 'raw';
@@ -1432,7 +1459,10 @@ function run() {
     });
     helper.on('down', (info) => handleKeyDown(info || null));
     helper.on('up', () => { if (dictation) dictation.onUp(); });
-    helper.on('cancel', () => dictation.onCancelKey());
+    helper.on('cancel', () => {
+      if (quick && quick.active) quickTalkCancel();
+      else if (dictation) dictation.onCancelKey();
+    });
     helper.on('recstarted', () => dictation.onRecStarted());
     helper.on('recstopped', () => dictation.onRecStopped());
     helper.on('recerror', (message) => {

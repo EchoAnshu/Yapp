@@ -1,8 +1,28 @@
 'use strict';
 
 const HINGLISH_PROMPT =
-  'Transcribe Hindi and English exactly as spoken. Write everything in Roman letters, the way people type Hinglish. Example: haan bhai, kal meeting hai. Main theek hoon, aaj meeting nahi hai, kal karte hain.';
+  'Transcribe Hindi and English exactly as spoken. Write Hindi words in natural Roman letters, the way people type Hinglish, but keep English words and loanwords in standard English spelling rather than phonetic transliteration. Do not translate. Preserve Indian names, technical terms, and symbols. Example: haan bhai, kal meeting hai. Main theek hoon, aaj meeting nahi hai, kal karte hain.';
 
+const OUTPUT_LANGUAGE_OPTIONS = [
+  { code: 'auto', label: 'Auto', hint: 'Follow the app: keep spoken Hinglish in chat, and use English for email, notes, and AI prompts.' },
+  { code: 'preserve', label: 'Preserve spoken', hint: 'Keep what you spoke. Roman Hinglish keeps Hindi words and fixes English spellings with Groq.' },
+  { code: 'hinglish', label: 'Roman Hinglish', hint: 'Keep Hindi and English in natural Roman Hinglish, fixing English spellings with Groq.' },
+  { code: 'english', label: 'English', hint: 'Translate Hinglish or Hindi into natural English with Groq.' }
+];
+
+const WRITING_STYLE_OPTIONS = [
+  { value: 'auto', label: 'Auto', hint: 'Pick a writing style from the app in front.' },
+  { value: 'natural', label: 'Natural', hint: 'Fix punctuation and fillers without changing your tone.' },
+  { value: 'casual', label: 'Casual', hint: 'Short, relaxed chat messages.' },
+  { value: 'professional', label: 'Professional', hint: 'Clear, polite email writing.' },
+  { value: 'notes', label: 'Notes', hint: 'Clean structured notes and lists.' },
+  { value: 'prompt', label: 'AI Prompt', hint: 'A clear structured prompt for an AI assistant.' },
+  { value: 'developer', label: 'Developer', hint: 'Keep technical terms, paths, and symbols intact.' },
+  { value: 'raw', label: 'Raw', hint: 'No local cleanup or style rewriting.' }
+];
+
+const OUTPUT_LANGUAGES = OUTPUT_LANGUAGE_OPTIONS.map((item) => item.code);
+const WRITING_STYLES = WRITING_STYLE_OPTIONS.map((item) => item.value);
 const LANGUAGE_OPTIONS = [
   { code: 'en', label: 'English' },
   { code: 'hinglish', label: 'Hinglish (Hindi + English)', hint: 'Hindi and English, written in Roman letters.', prompt: HINGLISH_PROMPT },
@@ -77,15 +97,43 @@ function buildTranscriptionPrompt(language, dictionary) {
   return parts.join(' ');
 }
 
-function hinglishOutputPlan(settings, hasGroqKey) {
+function hinglishOutputPlan(settings, hasGroqKey, options) {
   const s = settings && typeof settings === 'object' ? settings : {};
-  if (s.language !== 'hinglish' || s.hinglishOutput === 'roman') return 'none';
-  return hasGroqKey ? 'convert' : 'keep-roman';
+  const o = options && typeof options === 'object' ? options : {};
+  const source = s.language;
+  const optionSpecified = OUTPUT_LANGUAGES.includes(o.outputLanguage);
+  const settingSpecified = OUTPUT_LANGUAGES.includes(s.outputLanguage);
+  let output = optionSpecified ? o.outputLanguage : settingSpecified && s.outputLanguage !== 'auto' ? s.outputLanguage : '';
+  if (!output) {
+    if (optionSpecified || settingSpecified) output = 'preserve';
+    else if (source === 'hinglish') output = s.hinglishOutput === 'roman' ? 'hinglish' : 'english';
+    else return 'none';
+  }
+
+  const romanized = !!o.romanized;
+  if (source === 'hinglish') {
+    if (output === 'english') return hasGroqKey ? 'convert' : 'keep-roman';
+    return hasGroqKey ? 'correct' : 'keep-roman';
+  }
+  if (source === 'hi') {
+    if (output === 'english') return hasGroqKey ? 'convert' : 'keep-source';
+    if (output === 'hinglish') return hasGroqKey ? 'correct' : 'keep-roman';
+    return 'none';
+  }
+  if (source === 'auto' && romanized) {
+    if (output === 'english') return hasGroqKey ? 'convert' : 'keep-source';
+    return hasGroqKey ? 'correct' : 'keep-roman';
+  }
+  return 'none';
 }
 
 module.exports = {
   LANGUAGE_OPTIONS,
   LANGUAGES,
+  OUTPUT_LANGUAGE_OPTIONS,
+  OUTPUT_LANGUAGES,
+  WRITING_STYLE_OPTIONS,
+  WRITING_STYLES,
   HINGLISH_PROMPT,
   languageProfile,
   languageHint,

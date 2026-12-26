@@ -3,15 +3,25 @@
 const api = window.yapp;
 const $ = (id) => document.getElementById(id);
 
-const STYLE_OPTIONS = [
-  { value: 'clean', label: 'Clean' },
-  { value: 'email', label: 'Email' },
-  { value: 'chat', label: 'Chat' },
+const OUTPUT_LANGUAGE_OPTIONS = [
+  { value: 'auto', label: 'Auto' },
+  { value: 'preserve', label: 'Preserve spoken' },
+  { value: 'hinglish', label: 'Roman Hinglish' },
+  { value: 'english', label: 'English' }
+];
+
+const WRITING_STYLE_OPTIONS = [
+  { value: 'auto', label: 'Auto' },
+  { value: 'natural', label: 'Natural' },
+  { value: 'casual', label: 'Casual' },
+  { value: 'professional', label: 'Professional' },
   { value: 'notes', label: 'Notes' },
-  { value: 'prompt', label: 'Prompt' },
+  { value: 'prompt', label: 'AI Prompt' },
   { value: 'developer', label: 'Developer' },
   { value: 'raw', label: 'Raw' }
 ];
+
+const WRITING_STYLE_ALIASES = { clean: 'natural', email: 'professional', chat: 'casual' };
 
 const TAB_META = {
   general: ['General', 'Fast dictation that goes wherever you type.'],
@@ -138,13 +148,35 @@ function showToast(message, ms) {
   app.toastTimer = setTimeout(() => { node.hidden = true; }, ms || 2800);
 }
 
+function normalizeOutputLanguage(value) {
+  return OUTPUT_LANGUAGE_OPTIONS.some((item) => item.value === value) ? value : 'auto';
+}
+
+function normalizeWritingStyle(value) {
+  if (WRITING_STYLE_OPTIONS.some((item) => item.value === value)) return value;
+  return WRITING_STYLE_ALIASES[value] || 'auto';
+}
+
+function outputLanguageLabel(value) {
+  const code = normalizeOutputLanguage(value);
+  const found = OUTPUT_LANGUAGE_OPTIONS.find((item) => item.value === code);
+  return found ? found.label : 'Auto';
+}
+
 function styleLabel(value) {
-  const found = STYLE_OPTIONS.find((item) => item.value === value);
-  return found ? found.label : 'Clean';
+  const code = normalizeWritingStyle(value);
+  const found = WRITING_STYLE_OPTIONS.find((item) => item.value === code);
+  return found ? found.label : 'Auto';
 }
 
 function styleOptionsHtml(selected) {
-  return STYLE_OPTIONS.map((item) => `<option value="${item.value}"${item.value === selected ? ' selected' : ''}>${item.label}</option>`).join('');
+  const value = normalizeWritingStyle(selected);
+  return WRITING_STYLE_OPTIONS.map((item) => `<option value="${item.value}"${item.value === value ? ' selected' : ''}>${item.label}</option>`).join('');
+}
+
+function outputLanguageOptionsHtml(selected) {
+  const value = normalizeOutputLanguage(selected);
+  return OUTPUT_LANGUAGE_OPTIONS.map((item) => `<option value="${item.value}"${item.value === value ? ' selected' : ''}>${item.label}</option>`).join('');
 }
 
 function keyLabel(code) {
@@ -240,19 +272,22 @@ function renderGeneral() {
   const st = app.status || {};
   $('factKeys').textContent = friendlyKeys(s.holdKeys);
   $('factEngine').textContent = s.engine === 'groq' ? 'Groq cloud' : 'Offline whisper.cpp';
-  const effective = st.detectedStyle || s.style;
-  $('factStyle').textContent = styleLabel(effective);
+  const effectiveWriting = st.detectedWritingStyle || s.writingStyle;
+  const effectiveLanguage = st.detectedLanguage || s.outputLanguage;
+  $('factStyle').textContent = styleLabel(effectiveWriting);
+  if ($('factLanguage')) $('factLanguage').textContent = outputLanguageLabel(effectiveLanguage);
   const target = st.detectedApp || 'Not detected yet';
   $('factTarget').textContent = target;
   $('factTarget').title = st.detectedApp || '';
+  const usage = `${styleLabel(effectiveWriting)} in ${outputLanguageLabel(effectiveLanguage)}`;
   let note = 'The app in front is captured before listening starts so text goes back to the right place.';
   if (st.detectedApp) {
     if (st.detectedSource === 'override' && st.detectedLabel) {
-      note = `Override “${st.detectedLabel}” matches — using ${styleLabel(effective)}.`;
-    } else if (st.detectedSource === 'auto' && st.detectedLabel) {
-      note = `${st.detectedLabel} detected${s.appStyles ? ` — using ${styleLabel(effective)}` : ' (app matching is off)'}.`;
+      note = `Override “${st.detectedLabel}” matches — using ${usage}.`;
+    } else if (st.detectedLabel) {
+      note = `${st.detectedLabel} detected — using ${usage}.`;
     } else {
-      note = `No app rule matched — using ${styleLabel(effective)}.`;
+      note = `No app rule matched — using ${usage}.`;
     }
   }
   $('factTargetNote').textContent = note;
@@ -360,20 +395,26 @@ function renderStyleMeta() {
   const s = app.settings;
   const st = app.status || {};
   const cloud = st.cloud || { hasKey: false };
+  const writing = normalizeWritingStyle(st.detectedWritingStyle || (s.writingStyle === 'auto' ? 'natural' : s.writingStyle));
+  const language = normalizeOutputLanguage(st.detectedLanguage || (s.outputLanguage === 'auto' ? 'preserve' : s.outputLanguage));
+  const style = styleLabel(writing);
+  const output = outputLanguageLabel(language);
 
   let note;
-  if (s.style === 'raw') {
-    note = 'Raw skips cleanup and AI rewriting. Hinglish → English still uses Groq when Hinglish is selected and a key is saved.';
-  } else if (s.style === 'clean') {
-    note = 'Clean uses local cleanup only; no Groq text request. Hinglish → English still uses Groq when selected.';
+  if (writing === 'auto') {
+    note = 'Auto picks a writing style from the app in front. Chats stay natural and local; richer styles use Groq when available.';
+  } else if (writing === 'raw') {
+    note = 'Raw skips cleanup and writing-style rewriting. Hinglish correction or translation still uses Groq when needed.';
+  } else if (writing === 'natural') {
+    note = 'Natural uses local cleanup and no writing-style request. Hinglish correction or translation still uses Groq when needed.';
   } else if (!s.cleanup) {
-    note = `${styleLabel(s.style)} needs Clean up dictation turned on for AI rewriting. Without it, Yapp uses local formatting.`;
+    note = `${style} needs Clean up dictation turned on for AI rewriting. Without it, Yapp uses local formatting.`;
   } else if (!s.semantic) {
-    note = `AI rewriting is off. ${styleLabel(s.style)} uses local formatting; turn on Use AI rewriting for one Groq request.`;
+    note = `AI rewriting is off. ${style} uses local formatting; turn on Use AI rewriting for one Groq request.`;
   } else if (!cloud.hasKey) {
-    note = `Add a Groq API key in Transcription to enable AI rewriting for ${styleLabel(s.style)}.`;
+    note = `Add a Groq API key in Transcription to enable AI rewriting for ${style}.`;
   } else {
-    note = `${styleLabel(s.style)} uses one Groq text request after transcription. If it fails, Yapp keeps a local fallback.`;
+    note = `${style} uses one Groq text request after transcription. If it fails, Yapp keeps a local fallback.`;
   }
   $('semanticNote').textContent = note;
 
@@ -381,20 +422,18 @@ function renderStyleMeta() {
   const detected = st.detectedApp || '';
   const label = st.detectedLabel || '';
   const source = st.detectedSource || 'manual';
-  if (!s.appStyles) {
-    if (source === 'override' && label) {
-      hint.textContent = `Automatic matching is off, but the override “${label}” still applies here (${styleLabel(st.detectedStyle)}).`;
-    } else {
-      hint.textContent = `Automatic app matching is off. Every app without an override uses ${styleLabel(s.style)}.`;
-    }
+  const usage = `${style} in ${output}`;
+  const fromGlobal = st.detectedLanguageSource === 'global' || st.detectedWritingStyleSource === 'global';
+  if (source === 'override' && label) {
+    hint.textContent = `Override “${label}” matches${detected ? ' in ' + detected : ''}. Using ${usage}.`;
   } else if (source === 'auto' && label) {
-    hint.textContent = `Detected ${label}${detected ? ' in ' + detected : ''}. Using ${styleLabel(st.detectedStyle)}.`;
-  } else if (source === 'override' && label) {
-    hint.textContent = `Override “${label}” matches${detected ? ' ' + detected : ''}. Using ${styleLabel(st.detectedStyle)}.`;
+    hint.textContent = `Detected ${label}${detected ? ' in ' + detected : ''}. Using ${usage}.`;
+  } else if (label) {
+    hint.textContent = `${label} detected${detected ? ' in ' + detected : ''}. Using ${usage}${fromGlobal ? ' from global preferences' : ''}.`;
   } else if (detected) {
-    hint.textContent = `No built-in match for ${detected}. Using the manual style, ${styleLabel(s.style)}.`;
+    hint.textContent = `No built-in app rule matched ${detected}. Using ${usage}.`;
   } else {
-    hint.textContent = `Use dictation in another app once to see what is detected. Until then, the manual style ${styleLabel(s.style)} is used.`;
+    hint.textContent = `Use dictation in another app once to see what is detected. Until then, Yapp uses ${usage}.`;
   }
 }
 
@@ -404,12 +443,16 @@ function renderOverrides() {
   $('overrideList').innerHTML = list.map((rule, index) => (
     `<div class="edit-row override-row">` +
       `<span class="edit-key" title="${esc(rule.app)}">${esc(rule.app)}</span>` +
-      `<select data-override-index="${index}" aria-label="Style for ${esc(rule.app)}">${styleOptionsHtml(rule.style)}</select>` +
+      `<select data-override-index="${index}" data-override-field="language" aria-label="Language for ${esc(rule.app)}">${outputLanguageOptionsHtml(rule.language)}</select>` +
+      `<select data-override-index="${index}" data-override-field="style" aria-label="Writing style for ${esc(rule.app)}">${styleOptionsHtml(rule.style)}</select>` +
+      `<button class="btn ghost small" type="button" data-action="reset-override" data-index="${index}">Reset</button>` +
       `<button class="btn ghost small" type="button" data-action="remove-override" data-index="${index}">Remove</button>` +
     `</div>`
   )).join('');
+  const resetAll = $('resetOverridesBtn');
+  if (resetAll) resetAll.disabled = list.length === 0;
   $('overrideWarning').textContent = list.length
-    ? 'Overrides win over automatic matching and the manual style.'
+    ? 'Overrides win over global preferences. Auto follows app detection; Reset returns an app to Auto.'
     : 'Use a process name like notion.exe, or part of a window title.';
 }
 
@@ -1140,10 +1183,17 @@ async function onListEditChange(event) {
 async function onOverrideSelectChange(event) {
   const target = event.target;
   if (!target.matches || !target.matches('select[data-override-index]')) return;
+  const field = target.dataset.overrideField;
+  if (field !== 'language' && field !== 'style') return;
   const index = Number(target.dataset.overrideIndex);
   const list = Array.isArray(app.settings && app.settings.appOverrides) ? app.settings.appOverrides.slice() : [];
   if (!Number.isInteger(index) || index < 0 || index >= list.length) return;
-  list[index] = { app: list[index].app, style: target.value };
+  const current = list[index] || {};
+  list[index] = {
+    app: current.app,
+    language: field === 'language' ? normalizeOutputLanguage(target.value) : normalizeOutputLanguage(current.language),
+    style: field === 'style' ? normalizeWritingStyle(target.value) : normalizeWritingStyle(current.style)
+  };
   await saveSettingsPatch({ appOverrides: list });
 }
 
@@ -1330,6 +1380,7 @@ const ACTIONS = {
   },
   'add-override': async () => {
     const nameInput = $('appNameInput');
+    const languageSelect = $('appLanguageSelect');
     const styleSelect = $('appStyleSelect');
     const name = String(nameInput.value || '').trim();
     if (!name) {
@@ -1343,14 +1394,28 @@ const ACTIONS = {
       showToast('You can keep up to 50 app overrides.');
       return;
     }
-    const rule = { app: name.slice(0, 80), style: styleSelect.value };
+    const rule = {
+      app: name.slice(0, 80),
+      language: normalizeOutputLanguage(languageSelect ? languageSelect.value : 'auto'),
+      style: normalizeWritingStyle(styleSelect ? styleSelect.value : 'auto')
+    };
     if (existing >= 0) list[existing] = rule;
     else list.push(rule);
     const saved = await saveSettingsPatch({ appOverrides: list });
     if (saved) {
       nameInput.value = '';
+      if (languageSelect) languageSelect.value = 'auto';
+      if (styleSelect) styleSelect.value = 'auto';
       showToast(existing >= 0 ? 'Override updated.' : 'Override added.');
     }
+  },
+  'reset-override': async (button) => {
+    const index = Number(button.dataset.index);
+    const list = Array.isArray(app.settings && app.settings.appOverrides) ? app.settings.appOverrides.slice() : [];
+    if (!Number.isInteger(index) || index < 0 || index >= list.length) return;
+    list[index] = { app: list[index].app, language: 'auto', style: 'auto' };
+    const saved = await saveSettingsPatch({ appOverrides: list });
+    if (saved) showToast('Override reset to Auto.');
   },
   'remove-override': async (button) => {
     const index = Number(button.dataset.index);
@@ -1359,6 +1424,13 @@ const ACTIONS = {
     list.splice(index, 1);
     const saved = await saveSettingsPatch({ appOverrides: list });
     if (saved) showToast('Override removed.');
+  },
+  'reset-overrides': async () => {
+    const list = Array.isArray(app.settings && app.settings.appOverrides) ? app.settings.appOverrides : [];
+    if (!list.length) return;
+    if (!window.confirm('Reset all app preferences? Every app will follow global preferences and automatic detection again.')) return;
+    const saved = await saveSettingsPatch({ appOverrides: [] });
+    if (saved) showToast('App preferences reset.');
   },
   'add-dictionary': async () => {
     const fromInput = $('dictFrom');

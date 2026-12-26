@@ -5,7 +5,7 @@ const { parseServerJson } = require('./whisper');
 
 const GROQ_URL = 'https://api.groq.com/openai/v1/audio/transcriptions';
 const GROQ_CHAT_URL = 'https://api.groq.com/openai/v1/chat/completions';
-const GROQ_CHAT_MODEL = 'llama-3.3-70b-versatile';
+const GROQ_CHAT_MODEL = 'openai/gpt-oss-120b';
 const GROQ_CONSOLE_URL = 'https://console.groq.com/keys';
 const KEY_PATTERN = /^[A-Za-z0-9_\-]{20,300}$/;
 const TIMEOUT_MS = 60000;

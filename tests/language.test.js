@@ -63,12 +63,44 @@ test('transcription prompts use the language profile and bounded dictionary hint
   assert.equal(prompt.split(', ').length, 40);
 });
 
-test('Hinglish output conversion only runs for Hinglish with English selected', () => {
+test('Hinglish output plan selects conversion, Roman correction, or local fallback', () => {
   const english = { language: 'hinglish', hinglishOutput: 'english' };
+  const roman = { language: 'hinglish', hinglishOutput: 'roman' };
   assert.equal(hinglishOutputPlan(english, true), 'convert');
   assert.equal(hinglishOutputPlan(english, false), 'keep-roman');
-  assert.equal(hinglishOutputPlan({ language: 'hinglish', hinglishOutput: 'roman' }, true), 'none');
+  assert.equal(hinglishOutputPlan(roman, true), 'correct');
+  assert.equal(hinglishOutputPlan(roman, false), 'keep-roman');
   assert.equal(hinglishOutputPlan({ language: 'en', hinglishOutput: 'english' }, true), 'none');
   assert.equal(hinglishOutputPlan({ language: 'hi' }, true), 'none');
   assert.equal(hinglishOutputPlan(null, true), 'none');
+});
+
+test('context-aware output language plans Hinglish correction, conversion and local fallbacks', () => {
+  const hinglish = { language: 'hinglish' };
+  assert.equal(hinglishOutputPlan(hinglish, true, { outputLanguage: 'preserve' }), 'correct');
+  assert.equal(hinglishOutputPlan(hinglish, false, { outputLanguage: 'preserve' }), 'keep-roman');
+  assert.equal(hinglishOutputPlan(hinglish, true, { outputLanguage: 'hinglish' }), 'correct');
+  assert.equal(hinglishOutputPlan(hinglish, false, { outputLanguage: 'hinglish' }), 'keep-roman');
+  assert.equal(hinglishOutputPlan(hinglish, true, { outputLanguage: 'english' }), 'convert');
+  assert.equal(hinglishOutputPlan(hinglish, false, { outputLanguage: 'english' }), 'keep-roman');
+
+  const hindi = { language: 'hi' };
+  assert.equal(hinglishOutputPlan(hindi, true, { outputLanguage: 'english' }), 'convert');
+  assert.equal(hinglishOutputPlan(hindi, false, { outputLanguage: 'english' }), 'keep-source');
+  assert.equal(hinglishOutputPlan(hindi, true, { outputLanguage: 'hinglish' }), 'correct');
+  assert.equal(hinglishOutputPlan(hindi, false, { outputLanguage: 'hinglish' }), 'keep-roman');
+  assert.equal(hinglishOutputPlan(hindi, true, { outputLanguage: 'preserve' }), 'none');
+
+  const auto = { language: 'auto' };
+  assert.equal(hinglishOutputPlan(auto, true, { outputLanguage: 'english', romanized: true }), 'convert');
+  assert.equal(hinglishOutputPlan(auto, true, { outputLanguage: 'preserve', romanized: true }), 'correct');
+  assert.equal(hinglishOutputPlan(auto, true, { outputLanguage: 'hinglish', romanized: true }), 'correct');
+  assert.equal(hinglishOutputPlan(auto, true, { outputLanguage: 'english', romanized: false }), 'none');
+  assert.equal(hinglishOutputPlan(auto, false, { outputLanguage: 'hinglish', romanized: true }), 'keep-roman');
+  assert.equal(hinglishOutputPlan({ language: 'en' }, true, { outputLanguage: 'hinglish' }), 'none');
+
+  const configured = { language: 'hinglish', outputLanguage: 'hinglish' };
+  assert.equal(hinglishOutputPlan(configured, true), 'correct');
+  assert.equal(hinglishOutputPlan(configured, true, { outputLanguage: 'english' }), 'convert');
+  assert.equal(hinglishOutputPlan({ ...configured, outputLanguage: 'auto' }, true), 'correct');
 });

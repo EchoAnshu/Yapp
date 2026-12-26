@@ -142,7 +142,8 @@
             <dl class="facts">
               <div><dt>Shortcut</dt><dd><kbd id="factKeys">F8</kbd></dd></div>
               <div><dt>Transcription</dt><dd id="factEngine">Groq</dd></div>
-              <div><dt>Writing style</dt><dd id="factStyle">Clean</dd></div>
+              <div><dt>Writing style</dt><dd id="factStyle">Auto</dd></div>
+              <div><dt>Output language</dt><dd id="factLanguage">Auto</dd></div>
               <div><dt>Target app</dt><dd id="factTarget">Not detected yet</dd></div>
             </dl>
             <p class="hint" id="factTargetNote">The app in front is captured before listening starts so text goes back to the right place.</p>
@@ -275,23 +276,13 @@
           </div>
 
           <div class="card">
-            <h2>Language and microphone</h2>
+            <h2>Spoken language and microphone</h2>
             <div class="field-row">
               <div class="field-copy">
                 <label class="label" for="languageSelect">Spoken language</label>
                 <p class="hint" id="languageHint"></p>
               </div>
               <select id="languageSelect" data-setting="language"></select>
-            </div>
-            <div class="field-row">
-              <div class="field-copy">
-                <label class="label" for="hinglishOutputSelect">Hinglish output</label>
-                <p class="hint">Hinglish is transcribed in Roman letters. Convert it to English with Groq, or keep it Roman.</p>
-              </div>
-              <select id="hinglishOutputSelect" data-setting="hinglishOutput">
-                <option value="english">English</option>
-                <option value="roman">Roman Hinglish</option>
-              </select>
             </div>
             <div class="field-row">
               <div class="field-copy">
@@ -308,16 +299,35 @@
 
         <section class="panel" id="panel-styles" role="tabpanel" aria-labelledby="tab-styles" data-panel="styles" hidden>
           <div class="card">
-            <h2>Writing style</h2>
-            <p class="hint">With a Groq key and AI rewriting on, one request turns the transcript into the selected style. Clean stays local. Raw skips cleanup. Hinglish → English always uses Groq when selected.</p>
-            <div class="choice-grid" id="styleGrid" role="radiogroup" aria-label="Writing style">
-              <label class="choice compact"><input type="radio" name="stylePicker" data-setting="style" value="clean"><span><strong>Clean</strong><em>Filler words and false starts removed, punctuation and capitals fixed.</em></span></label>
-              <label class="choice compact"><input type="radio" name="stylePicker" data-setting="style" value="email"><span><strong>Email</strong><em>A readable email body with a natural greeting and sign-off.</em></span></label>
-              <label class="choice compact"><input type="radio" name="stylePicker" data-setting="style" value="chat"><span><strong>Chat</strong><em>Short, conversational message for chats and messengers.</em></span></label>
-              <label class="choice compact"><input type="radio" name="stylePicker" data-setting="style" value="notes"><span><strong>Notes</strong><em>Structured notes with headings, bullets, and checklists when useful.</em></span></label>
-              <label class="choice compact"><input type="radio" name="stylePicker" data-setting="style" value="prompt"><span><strong>Prompt</strong><em>A clear, self-contained prompt for an AI assistant.</em></span></label>
-              <label class="choice compact"><input type="radio" name="stylePicker" data-setting="style" value="developer"><span><strong>Developer</strong><em>Commit messages, issues, and technical text; exact identifiers kept.</em></span></label>
-              <label class="choice compact"><input type="radio" name="stylePicker" data-setting="style" value="raw"><span><strong>Raw</strong><em>Your words as transcribed. No cleanup or style changes.</em></span></label>
+            <h2>Language and writing style</h2>
+            <p class="hint">Global preferences with Auto choices. Auto follows the app in front: chat apps keep spoken Hinglish naturally, while email, notes, and AI chats use structured English. Per-app preferences below can override these.</p>
+            <div class="field-row">
+              <div class="field-copy">
+                <label class="label" for="outputLanguageSelect">Output language</label>
+                <p class="hint">Preserve keeps what you spoke. Roman Hinglish fixes English spellings in mixed Hindi–English text with Groq.</p>
+              </div>
+              <select id="outputLanguageSelect" data-setting="outputLanguage">
+                <option value="auto">Auto</option>
+                <option value="preserve">Preserve spoken</option>
+                <option value="hinglish">Roman Hinglish</option>
+                <option value="english">English</option>
+              </select>
+            </div>
+            <div class="field-row">
+              <div class="field-copy">
+                <label class="label" for="writingStyleSelect">Writing style</label>
+                <p class="hint">Chats use Casual, emails Professional, notes structured, and AI chats a clear prompt. Natural keeps local cleanup only.</p>
+              </div>
+              <select id="writingStyleSelect" data-setting="writingStyle">
+                <option value="auto">Auto</option>
+                <option value="natural">Natural</option>
+                <option value="casual">Casual</option>
+                <option value="professional">Professional</option>
+                <option value="notes">Notes</option>
+                <option value="prompt">AI Prompt</option>
+                <option value="developer">Developer</option>
+                <option value="raw">Raw</option>
+              </select>
             </div>
           </div>
 
@@ -325,7 +335,7 @@
             <h2>Cleaning</h2>
             <div class="check-grid">
               <label class="check"><input type="checkbox" data-setting="cleanup"><span><strong>Clean up dictation</strong><em>Local cleanup always runs first.</em></span></label>
-              <label class="check"><input type="checkbox" data-setting="semantic"><span><strong>Use AI rewriting</strong><em>One Groq request for non-Clean styles. Off keeps local formatting.</em></span></label>
+              <label class="check"><input type="checkbox" data-setting="semantic"><span><strong>Use AI rewriting</strong><em>One Groq request for rich writing styles and Hinglish correction or translation. Off keeps local formatting.</em></span></label>
               <label class="check"><input type="checkbox" data-setting="commands"><span><strong>Spoken punctuation</strong><em>“comma,” “period,” “new line.”</em></span></label>
               <label class="check"><input type="checkbox" data-setting="fillers"><span><strong>Remove filler words</strong><em>“um,” “uh,” and repeated stumbles.</em></span></label>
               <label class="check"><input type="checkbox" data-setting="smartList"><span><strong>Format lists</strong><em>Turns spoken items into a list.</em></span></label>
@@ -335,26 +345,34 @@
           </div>
 
           <div class="card">
-            <div class="card-head">
-              <h2>App-aware styles</h2>
-              <label class="check inline-check"><input type="checkbox" data-setting="appStyles"><span>Match the app in front</span></label>
-            </div>
+            <h2>App preferences</h2>
+            <p class="hint">Overrides are saved for each app and survive restarts. Auto follows detection for that app; Preserve or a specific writing style can be chosen independently.</p>
             <p class="hint" id="appContextHint"></p>
             <div class="override-add">
               <input id="appNameInput" placeholder="App name, e.g. WhatsApp or notion.exe" maxlength="80" aria-label="App name">
-              <select id="appStyleSelect" aria-label="Style for app">
-                <option value="clean">Clean</option>
-                <option value="email">Email</option>
-                <option value="chat">Chat</option>
+              <select id="appLanguageSelect" aria-label="Language for app">
+                <option value="auto">Auto</option>
+                <option value="preserve">Preserve spoken</option>
+                <option value="hinglish">Roman Hinglish</option>
+                <option value="english">English</option>
+              </select>
+              <select id="appStyleSelect" aria-label="Writing style for app">
+                <option value="auto">Auto</option>
+                <option value="natural">Natural</option>
+                <option value="casual">Casual</option>
+                <option value="professional">Professional</option>
                 <option value="notes">Notes</option>
-                <option value="prompt">Prompt</option>
+                <option value="prompt">AI Prompt</option>
                 <option value="developer">Developer</option>
                 <option value="raw">Raw</option>
               </select>
-              <button class="btn" type="button" data-action="add-override">Add override</button>
+              <button class="btn" type="button" data-action="add-override">Add</button>
             </div>
             <p class="hint" id="overrideWarning"></p>
             <div class="override-list" id="overrideList"></div>
+            <div class="row override-footer">
+              <button class="btn ghost small" type="button" data-action="reset-overrides" id="resetOverridesBtn">Reset all app preferences</button>
+            </div>
           </div>
 
           <div class="card">
@@ -429,7 +447,7 @@
           </div>
           <div class="card">
             <h2>Privacy</h2>
-            <p class="hint">Audio goes to Groq only when Groq transcription is selected. Writing styles, command mode, key tests, and Hinglish → English send a small text request to Groq when those options need it. History, dictionary, snippets, saved instructions, and settings stay on this computer.</p>
+            <p class="hint">Audio goes to Groq only when Groq transcription is selected. Writing styles, output language, Hinglish spelling correction or translation, command mode, and key tests send a small text request to Groq when those options need it. History, dictionary, snippets, saved instructions, and settings stay on this computer.</p>
           </div>
           <div class="card">
             <h2>Credits</h2>

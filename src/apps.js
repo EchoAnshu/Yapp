@@ -1,6 +1,6 @@
 'use strict';
 
-const { STYLES } = require('./config');
+const { STYLES, OUTPUT_LANGUAGES, normalizeWritingStyle } = require('./config');
 
 const BROWSER_PROCESSES = new Set([
   'chrome', 'msedge', 'firefox', 'brave', 'opera', 'vivaldi', 'arc', 'chromium', 'librewolf', 'floorp', 'waterfox'
@@ -35,6 +35,14 @@ const APP_CONTEXT_RULES = [
     processes: ['obsidian'],
     titles: [/\bobsidian\b/i],
     browserTitles: [/\bobsidian\b/i]
+  },
+  {
+    profile: 'instagram',
+    style: 'chat',
+    label: 'Instagram',
+    processes: ['instagram'],
+    titles: [/\binstagram\b/i],
+    browserTitles: [/\binstagram\b/i]
   },
   {
     profile: 'whatsapp',
@@ -195,6 +203,43 @@ function matchesRule(rule, info) {
   return titles.some((re) => re.test(title));
 }
 
+const WRITING_STYLE_TO_INTERNAL = {
+  natural: 'clean',
+  casual: 'chat',
+  professional: 'email',
+  notes: 'notes',
+  prompt: 'prompt',
+  developer: 'developer',
+  raw: 'raw'
+};
+
+const STYLE_AUTO_POLICY = {
+  clean: { outputLanguage: 'preserve', writingStyle: 'natural' },
+  email: { outputLanguage: 'english', writingStyle: 'professional' },
+  chat: { outputLanguage: 'preserve', writingStyle: 'casual' },
+  notes: { outputLanguage: 'english', writingStyle: 'notes' },
+  prompt: { outputLanguage: 'english', writingStyle: 'prompt' },
+  developer: { outputLanguage: 'preserve', writingStyle: 'developer' },
+  raw: { outputLanguage: 'preserve', writingStyle: 'raw' }
+};
+
+const PROFILE_AUTO_POLICY = {
+  notion: { outputLanguage: 'english', writingStyle: 'notes' },
+  gmail: { outputLanguage: 'english', writingStyle: 'professional' },
+  outlook: { outputLanguage: 'english', writingStyle: 'professional' },
+  email: { outputLanguage: 'english', writingStyle: 'professional' },
+  chatgpt: { outputLanguage: 'english', writingStyle: 'prompt' },
+  claude: { outputLanguage: 'english', writingStyle: 'prompt' },
+  gemini: { outputLanguage: 'english', writingStyle: 'prompt' },
+  prompt: { outputLanguage: 'english', writingStyle: 'prompt' },
+  whatsapp: { outputLanguage: 'preserve', writingStyle: 'casual' },
+  instagram: { outputLanguage: 'preserve', writingStyle: 'casual' },
+  discord: { outputLanguage: 'preserve', writingStyle: 'casual' },
+  telegram: { outputLanguage: 'preserve', writingStyle: 'casual' },
+  chat: { outputLanguage: 'preserve', writingStyle: 'casual' },
+  developer: { outputLanguage: 'preserve', writingStyle: 'developer' }
+};
+
 function detectAppContext(info) {
   if (!info || typeof info !== 'object') return null;
   const rule = APP_CONTEXT_RULES.find((item) => matchesRule(item, info));
@@ -204,6 +249,61 @@ function detectAppContext(info) {
     profile: rule.profile,
     label: rule.label,
     source: 'auto'
+  };
+}
+
+function normalizeOverrideRule(rule) {
+  if (!rule || typeof rule !== 'object') return null;
+  return {
+    app: rule.app,
+    language: OUTPUT_LANGUAGES.includes(rule.language) ? rule.language : 'auto',
+    style: normalizeWritingStyle(rule.style) || 'auto'
+  };
+}
+
+function resolveAppPolicy(settings, info) {
+  const s = settings && typeof settings === 'object' ? settings : {};
+  const hasInfo = !!info && typeof info === 'object';
+  const rule = hasInfo ? APP_CONTEXT_RULES.find((item) => matchesRule(item, info)) || null : null;
+  const override = hasInfo
+    ? (Array.isArray(s.appOverrides) ? s.appOverrides : [])
+      .map(normalizeOverrideRule)
+      .find((candidate) => candidate && matchesApp(candidate.app, info)) || null
+    : null;
+  const detectedPolicy = rule
+    ? PROFILE_AUTO_POLICY[rule.profile] || STYLE_AUTO_POLICY[rule.style] || STYLE_AUTO_POLICY.clean
+    : STYLE_AUTO_POLICY.clean;
+  const globalLanguage = OUTPUT_LANGUAGES.includes(s.outputLanguage) ? s.outputLanguage : 'auto';
+  const globalWritingStyle = normalizeWritingStyle(s.writingStyle) || 'auto';
+
+  function choose(field, overrideValue, globalValue, autoValue) {
+    if (override) {
+      if (overrideValue && overrideValue !== 'auto') return { value: overrideValue, source: 'override' };
+      return { value: autoValue, source: rule ? 'auto' : 'manual' };
+    }
+    if (globalValue !== 'auto') return { value: globalValue, source: 'global' };
+    return { value: autoValue, source: rule ? 'auto' : 'manual' };
+  }
+
+  const language = choose('language', override && override.language, globalLanguage, detectedPolicy.outputLanguage);
+  const writingStyle = choose('style', override && override.style, globalWritingStyle, detectedPolicy.writingStyle);
+  const style = WRITING_STYLE_TO_INTERNAL[writingStyle.value] || 'clean';
+  let profile = profileForStyle(style);
+  if (rule && profileForStyle(rule.style) === style) profile = rule.profile;
+  let source = 'manual';
+  if (override) source = 'override';
+  else if (rule && (language.source === 'auto' || writingStyle.source === 'auto')) source = 'auto';
+  const label = override ? override.app : rule ? rule.label : '';
+
+  return {
+    style,
+    profile,
+    label: label || '',
+    source,
+    outputLanguage: language.value,
+    writingStyle: writingStyle.value,
+    languageSource: language.source,
+    writingStyleSource: writingStyle.source
   };
 }
 
@@ -235,9 +335,12 @@ function resolveContext(settings, info) {
   if (!info || typeof info !== 'object') return fallback;
   const overrides = Array.isArray(s.appOverrides) ? s.appOverrides : [];
   for (const rule of overrides) {
-    if (!rule || !STYLES.includes(rule.style)) continue;
+    if (!rule) continue;
+    const normalized = normalizeWritingStyle(rule.style);
+    const style = normalized && normalized !== 'auto' ? WRITING_STYLE_TO_INTERNAL[normalized] : '';
+    if (!style || !STYLES.includes(style)) continue;
     if (matchesApp(rule.app, info)) {
-      return { style: rule.style, profile: profileForStyle(rule.style), source: 'override', label: rule.app };
+      return { style, profile: profileForStyle(style), source: 'override', label: rule.app };
     }
   }
   if (s.appStyles) {
@@ -259,6 +362,7 @@ module.exports = {
   describeApp,
   detectAppContext,
   detectAppStyle,
+  resolveAppPolicy,
   matchesApp,
   profileForStyle,
   isBrowser,

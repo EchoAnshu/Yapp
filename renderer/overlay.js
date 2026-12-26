@@ -83,19 +83,31 @@ function onLevel(value) {
   timerNode.textContent = formatTime(Date.now() - startedAt);
 }
 
+function requestStop() {
+  if (stopButton.hidden || stopButton.disabled) return;
+  stopButton.disabled = true;
+  api.stop();
+}
+
+function requestCancel() {
+  if (cancelButton.hidden || cancelButton.disabled) return false;
+  cancelButton.disabled = true;
+  api.cancel();
+  return true;
+}
+
 undoButton.addEventListener('click', () => {
+  if (undoButton.hidden || undoButton.disabled) return;
   undoButton.disabled = true;
   api.undo();
 });
 
-stopButton.addEventListener('click', () => {
-  stopButton.disabled = true;
-  api.stop();
-});
+stopButton.addEventListener('click', requestStop);
+cancelButton.addEventListener('click', requestCancel);
 
-cancelButton.addEventListener('click', () => {
-  cancelButton.disabled = true;
-  api.cancel();
+document.addEventListener('keydown', (event) => {
+  if (event.key !== 'Escape' || event.repeat) return;
+  if (requestCancel()) event.preventDefault();
 });
 
 api.onState(render);

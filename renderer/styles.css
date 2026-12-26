@@ -972,7 +972,7 @@ kbd {
 /* App-aware styles */
 .override-add {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 112px auto;
+  grid-template-columns: minmax(0, 1.4fr) 120px 120px auto;
   gap: 6px;
   margin: 9px 0 4px;
 }
@@ -1013,7 +1013,12 @@ kbd {
 }
 
 .edit-row.override-row {
-  grid-template-columns: minmax(0, 1fr) 112px auto;
+  grid-template-columns: minmax(0, 1fr) 120px 112px auto auto;
+}
+
+.override-footer {
+  justify-content: flex-end;
+  margin-top: 8px;
 }
 
 .edit-key {

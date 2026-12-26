@@ -223,11 +223,61 @@ test('app-aware settings are opt-in and sanitized', () => {
     { app: 'x'.repeat(300), style: 'developer' }
   ]);
   assert.equal(rules.length, 2);
-  assert.deepEqual(rules[0], { app: 'WHATSAPP.EXE', style: 'clean' });
+  assert.deepEqual(rules[0], { app: 'WHATSAPP.EXE', language: 'auto', style: 'natural' });
   assert.equal(rules[1].style, 'developer');
   assert.equal(rules[1].app.length, LIMITS.pairKey);
   const many = Array.from({ length: 200 }, (_, i) => ({ app: 'app' + i, style: 'chat' }));
   assert.equal(sanitizeAppOverrides(many).length, LIMITS.appRules);
+});
+
+test('output language and writing style settings validate independently', () => {
+  assert.equal(DEFAULT_SETTINGS.outputLanguage, 'auto');
+  assert.equal(DEFAULT_SETTINGS.writingStyle, 'auto');
+  const s = sanitizeSettings({ outputLanguage: 'hinglish', writingStyle: 'professional' });
+  assert.equal(s.outputLanguage, 'hinglish');
+  assert.equal(s.writingStyle, 'professional');
+  for (const code of ['auto', 'preserve', 'hinglish', 'english']) {
+    assert.equal(sanitizeSettings({ outputLanguage: code }).outputLanguage, code);
+  }
+  for (const style of ['auto', 'natural', 'casual', 'professional', 'notes', 'prompt', 'developer', 'raw']) {
+    assert.equal(sanitizeSettings({ writingStyle: style }).writingStyle, style);
+  }
+  assert.equal(sanitizeSettings({ outputLanguage: 'klingon' }).outputLanguage, 'auto');
+  assert.equal(sanitizeSettings({ writingStyle: 'poetic' }).writingStyle, 'auto');
+  assert.equal(sanitizeSettings({ writingStyle: 'clean' }).writingStyle, 'natural');
+  const base = sanitizeSettings({ outputLanguage: 'english', writingStyle: 'notes' });
+  assert.equal(sanitizeSettings({}, base).outputLanguage, 'english');
+  assert.equal(sanitizeSettings({}, base).writingStyle, 'notes');
+  const legacy = sanitizeSettings({ language: 'hinglish', hinglishOutput: 'roman', style: 'email' });
+  assert.equal(legacy.language, 'hinglish');
+  assert.equal(legacy.hinglishOutput, 'roman');
+  assert.equal(legacy.style, 'email');
+  assert.equal(legacy.writingStyle, 'professional');
+  assert.equal(sanitizeSettings({ style: 'raw' }).writingStyle, 'raw');
+  assert.equal(sanitizeSettings({ style: 'developer' }).writingStyle, 'developer');
+  assert.equal(sanitizeSettings({ style: 'clean' }).writingStyle, 'auto');
+});
+
+test('per-app overrides store language and writing style with legacy migration', () => {
+  const out = sanitizeAppOverrides([
+    { app: '  WhatsApp.EXE ', language: 'hinglish', style: 'casual' },
+    { app: 'whatsapp.exe', outputLanguage: 'english', writingStyle: 'professional' },
+    { app: 'Gmail', language: 'preserve' },
+    { app: 'Outlook', style: 'notes' },
+    { app: 'Slack', style: 'chat' },
+    { app: 'Notion', language: 'auto', style: 'auto' },
+    { app: 'Bad', language: 'nonsense', style: 'nonsense' },
+    null
+  ]);
+  assert.deepEqual(out, [
+    { app: 'whatsapp.exe', language: 'english', style: 'professional' },
+    { app: 'Gmail', language: 'preserve', style: 'auto' },
+    { app: 'Outlook', language: 'auto', style: 'notes' },
+    { app: 'Slack', language: 'auto', style: 'casual' },
+    { app: 'Notion', language: 'auto', style: 'auto' }
+  ]);
+  const data = sanitizeData({ settings: { appOverrides: out } });
+  assert.deepEqual(data.settings.appOverrides, out);
 });
 
 test('command shortcut defaults to Ctrl+Shift+M and rejects invalid combos', () => {
