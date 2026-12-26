@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { detectAppStyle, matchesApp, resolveStyle, describeApp } = require('../src/apps');
+const { detectAppStyle, matchesApp, resolveStyle, describeApp, isTerminal, pasteShortcutFor } = require('../src/apps');
 const { sanitizeSettings } = require('../src/config');
 
 test('built-in profiles map common apps from process names', () => {
@@ -70,6 +70,23 @@ test('override matching is case-insensitive and ignores invalid rules', () => {
     appOverrides: [{ app: 'slack', style: 'bogus' }, { app: 'slack.exe', style: 'chat' }]
   };
   assert.equal(resolveStyle(settings, info), 'chat');
+});
+
+test('terminals use Ctrl+Shift+V paste and browsers never do', () => {
+  assert.equal(isTerminal({ exe: 'WindowsTerminal.exe', name: 'Windows Terminal', title: 'PowerShell' }), true);
+  assert.equal(isTerminal({ exe: 'pwsh.exe', name: 'pwsh', title: 'pwsh' }), true);
+  assert.equal(isTerminal({ exe: 'cmd.exe', name: 'cmd', title: 'C:\\' }), true);
+  assert.equal(isTerminal({ exe: 'mintty.exe', name: 'mintty', title: 'Git Bash' }), true);
+  assert.equal(isTerminal({ exe: 'alacritty.exe', name: 'Alacritty', title: '' }), true);
+  assert.equal(isTerminal({ exe: 'unknown.exe', name: '', title: 'Administrator: Command Prompt' }), true);
+  assert.equal(isTerminal({ exe: 'unknown.exe', name: '', title: 'Windows PowerShell' }), true);
+  assert.equal(isTerminal({ exe: 'chrome.exe', name: 'chrome', title: 'PowerShell - Google Chrome' }), false);
+  assert.equal(isTerminal({ exe: 'Code.exe', name: 'Code', title: 'main.js - Yapp - Visual Studio Code' }), false);
+  assert.equal(isTerminal({ exe: 'Notepad.exe', name: 'Notepad', title: 'notes.txt - Notepad' }), false);
+  assert.equal(isTerminal({}), false);
+  assert.equal(isTerminal(null), false);
+  assert.equal(pasteShortcutFor({ exe: 'WindowsTerminal.exe', name: 'Windows Terminal', title: '' }), 'ctrl-shift-v');
+  assert.equal(pasteShortcutFor({ exe: 'Notepad.exe', name: 'Notepad', title: 'notes.txt - Notepad' }), 'ctrl-v');
 });
 
 test('describeApp formats a compact label for the UI', () => {

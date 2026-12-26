@@ -2,6 +2,84 @@
 
 All notable changes to Yapp are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.8.0] - 2026-12-24
+
+### Added
+
+- Groq key test in Transcription. **Test key** validates a pasted (unsaved) or saved encrypted key locally, then sends one minimal text-only chat request (`"Reply with OK."`, `temperature: 0`, `max_tokens: 1`, 15-second timeout) and shows inline success or a mapped failure. The key is never placed in the request body and is never echoed in status or error messages. New `testGroqKey` client, `groq:test-key` IPC route, preload/API method, and unit tests cover success, invalid keys, HTTP/parse/network/timeout failures, and key redaction.
+- Command preview. With the new `commandPreview` setting on (default), a command rewrite opens in Yapp as an editable **Command preview** card with **Insert** (`Ctrl+Enter`), **Copy**, and **Discard**. History is recorded only when you Insert or Copy; edits are capped at 50,000 characters. Starting a new capture, copying, or discarding clears the preview. The overlay flashes **Rewrite ready** and the main window opens for review.
+- Saved command instructions. Shortcuts now includes a **Saved instructions** manager: up to 20 entries, each with a unique label (up to 40 characters) and full instruction (up to 500 characters), stored locally in `yapp.json`. `src/command.js` resolves a spoken label against saved instructions ignoring case and punctuation; partial or unmatched speech is sent as spoken. The data model, sanitizer, `instructions:set` IPC route, preload/API method, and tests are included.
+- One-step undo for the last inserted rewrite. The helper now accepts `UNDO [id]` (acknowledged with `UNDONE <id>`) and sends `Ctrl+Z`. After a command rewrite is pasted (directly or from the preview), Yapp keeps a 20-second undo state and shows **Undo** in the overlay for 5 seconds; the main window shows an Undo bar with dismiss. Undo restores the original target and revalidates it first, steps Yapp aside, waits for the helper acknowledgement so Yapp does not reclaim focus before `Ctrl+Z` is delivered, and reports if the target changed or the window expired. A new capture, Copy, or Discard clears undo state; Copy and Discard themselves cannot be undone.
+- Sound cues with mute. The native helper plays short queued start/stop tones via a background `Console.Beep` queue without blocking input. The new `soundCues` setting is on by default and exposed as a **Sound cues** checkbox in General. The start cue plays once per capture after recording actually begins; the stop cue is skipped for canceled captures.
+- Terminal-aware paste. `src/apps.js` now detects terminal and shell processes (and strong terminal window-title fallbacks, excluding browsers) and selects `Ctrl+Shift+V` for them while keeping `Ctrl+V` elsewhere. The helper paste protocol is backward-compatible: `PASTE [-s] [id] <base64>`; `-s` sends `Ctrl+Shift+V`. Dictation and command preview insertion both use the selected shortcut.
+- Overlay **Undo** control (`overlay:undo` trusted IPC route) with styles and tests.
+- Tests expanded to 225 total (222 pass, 3 environment-gated integration tests skipped). New tests cover saved-instruction resolution, terminal detection and paste shortcut selection, helper focus/acknowledged-undo/cue/`-s` protocol, Groq key test, IPC routing, preview/undo overlay wording, settings/instruction sanitization, and paste-target identity, stale-foreground rejection, refocus, and fallback behavior.
+
+### Changed
+
+- `package.json` and `package-lock.json` are now `0.8.0`. The rebuilt helper is 28,672 bytes (SHA-256 `752EBE049A9B0D3A18273591F8491471F81D264500470A43AE45C9DE27B1BC78`); packaged `resources\bin\yapp-helper.exe` matches `bin\yapp-helper.exe` by SHA-256.
+- Unsigned 0.8.0 artifacts remain essentially the same size as 0.7.0: `Yapp-Setup-0.8.0.exe` 112,935,636 bytes (107.7 MiB), `Yapp-0.8.0-portable.exe` 102,580,888 bytes (97.8 MiB), `win-unpacked` 309.8 MiB (25 files), clean per-user install 310.0 MiB (26 files). No runtimes, models, or locales were added.
+- Command mode now defaults to the editable preview; users who want the previous immediate paste/copy behavior can turn off **Preview rewrites first** in Shortcuts. With preview off, the command result still pastes or copies directly and now offers Undo after a paste.
+- The main data payload (`getData`) now includes saved instructions so the renderer can list and edit them; `sanitizeData` defaults older profiles to empty instructions and enables `soundCues` and `commandPreview` by default.
+- README, roadmap, reference review, changelog, and activity log updated for 0.8.0, including privacy notes for key tests, preview retention, saved instructions, terminal paste, undo limitations, and manual real-app checks.
+- Verified the native helper with a real Electron target: normal paste, `Ctrl+Shift+V` (`-s`), acknowledged and legacy `Ctrl+Z` undo, exact-window focus restoration, and queued start/stop cues all worked. Packaged, clean-installed, and portable builds each launched in isolated profiles and passed version, helper, saved-instruction persistence, key-test guidance, preview, missing-key, and overlay checks with no renderer console errors.
+
+### Fixed
+
+- Dictation started from Yapp's own window (or with only a legacy foreground record that lacks `hwnd`/`pid`) could copy instead of pasting after switching to Gmail, WhatsApp, or another target. `src/target.js` now rejects legacy records as paste destinations and resolves the fresh foreground app after Yapp steps aside; that resolved target is used for dictation paste, Enter, terminal shortcut selection, command-preview insertion, and undo state. When the capture started with a strong target and Yapp's hidden window still holds the foreground after stepping aside, the helper restores focus to that exact captured window with `FOCUS <id> <target>` only if no other external app is in front; a deliberate app switch still copies. If no external app is in front, Yapp copies with a clear "No target app was in front" notice and overlay wording. Verified with isolated Electron/Edge flow probes: key-driven dictation, strong-target command-preview Insert (text landed in the Edge textarea), and rewrite Undo from Yapp (text reverted), plus UI-started dictation (legacy target) when the user returns to Edge before stopping, all pasted correctly and restored the clipboard. Command preview with only a legacy or null target and UI-start with no target focus remain copy fallbacks. Packaged, clean-installed, and portable `0.8.0` builds were rebuilt and re-verified after this fix.
+- Fixed a stale foreground-cache bug: `HelperClient.foreground` can keep an earlier hotkey's strong window record while Yapp is in front, so starting dictation or a command from inside Yapp could incorrectly trust that old window and paste into it. `legacyForegroundTarget` now rejects cached records with a window or process identity and keeps only weak legacy hints for fresh re-resolution; main uses it for key, UI, and command target selection and for app context, and an empty `DOWN` clears the cached foreground. Added regression tests; 225 tests (222 pass, 3 skipped) pass and packaged, installed, and portable builds were rebuilt and re-verified after this fix.
+- Fixed saved instructions not reaching the renderer: `getData` previously omitted `store.data.instructions`, leaving the list undefined in the UI until a save. It is now included and verified through the dev UI and packaged/installed/portable probes.
+- Terminal pasting no longer requires a manual `Ctrl+Shift+V` in recognized terminals, and target changes are still checked before paste and Undo.
+
+## [0.7.0] - 2026-12-23
+
+### Added
+
+- Redesigned compact settings window (760×520, dark by default) with eight tabs: General, Shortcuts, Transcription, Writing Styles, Dictionary, Snippets, History, and About. The new look uses a `yapp.` wordmark and the tagline "Stop typing. Start yapping."
+- New non-focusable overlay pill with a live waveform, timer, state labels, and Stop/Cancel controls. It never steals focus from the target app and is driven through a narrow `window.yappOverlay` bridge.
+- Groq-first defaults: Groq cloud transcription, Toggle talk mode on `F8`, AI rewriting on, and English meaning for Hinglish output. The app shows a clear missing-key error and overlay message instead of failing silently.
+- Optional offline transcription manager in the Transcription tab. It shows model sizes, storage location, install state, and download/remove controls, never downloads on its own, and stores files under `userData/offline`. The packaged build no longer bundles whisper.cpp or any model weights.
+- Semantic rewriting pipeline with at most one text-only Groq request per dictation, used only when needed for non-Clean styles or Hinglish-to-English output. Clean/Raw English dictations stay local, and missing keys or request failures fall back to local processing with a visible note.
+- Dictionary suggestions: at most five suggestions per dictation are shown for approval and are never added automatically.
+- Target-safe pasting: the helper now issues target IDs and clipboard IDs so stale targets or clipboard results from an earlier capture can be rejected. Pasting verifies the foreground target first and suppresses Enter if the target changed. Clipboard snapshots preserve all formats and restore after paste/cancel/no-op only while the clipboard still holds Yapp's text and its Windows clipboard sequence number has not changed, so newer user clipboard contents are preserved even when they match the dictated text. Copy-only and paste-failure fallbacks intentionally retain the dictated text for recovery.
+- `src/semantic.js` prompt handoff, suggestion parsing, and fallback planning, with tests for rewrite selection and dictionary suggestions.
+
+### Changed
+
+- `package.json` is now `0.7.0` with maximum compression, `en-US` as the only Electron locale, and a minimal `files`/`extraResources` set. Only the rebuilt native helper, renderer assets, notices, and license are shipped outside the app archive.
+- Unsigned `0.7.0` artifacts measure 107.7 MB for `Yapp-Setup-0.7.0.exe` and 97.8 MB for the portable build; `win-unpacked` is 309.8 MB. The large legacy Whisper/model payload is no longer included.
+- Updated README, roadmap, reference review, changelog, signing guide, and third-party notices for the Groq-first flow, optional offline downloads, new UI, default shortcuts, clipboard restoration, current packaging sizes, and before/after measurements.
+- Documented measured 0.6.0→0.7.0 results: installer 954.2→107.7 MiB, installed footprint 1355.2→309.9 MiB, idle working set 1011.0→359.7–368.8 MiB, warm startup to helper ready median about 1101→948 ms, and warm local transcription 3034→3103 ms with byte-identical engine code. Manual real-app checks and the elevated-window UIPI limitation are called out explicitly.
+- Test suite expanded to 205 tests (202 pass, 3 environment-gated integration tests skipped).
+
+### Fixed
+
+- Main process now imports `resolveStyle` from `src/apps.js`, fixing a `ReferenceError` that could break cleanup previews and capture cleanup.
+- Dictionary `from` and snippet `trigger` inputs now allow up to 80 characters, matching the backend limit instead of truncating at 60 in the UI.
+- Helper protocol carries IDs for target and clipboard operations so results cannot be confused across captures.
+- `scripts/verify-signing.ps1` and `docs/SIGNING.md` no longer expect the removed bundled Whisper executables; signed builds now verify `Yapp.exe` and the native helper only.
+
+## [0.6.0] - 2026-12-23
+
+### Added
+
+- Hinglish-to-English meaning conversion: with Hinglish selected and output set to `English` (default), the romanized transcript is now sent to Groq's `llama-3.3-70b-versatile` chat model before clean-up, styles and paste. The translation client uses a strict text-only prompt, a 12,000-character source cap, a 45-second timeout, fence stripping and dedicated HTTP/network/empty-response errors; it requires a saved Groq API key even when transcription runs locally.
+- Graceful Hinglish fallbacks: with no saved key, Yapp keeps Roman Hinglish and warns in Settings and Studio before dictating. If a key exists but translation fails, times out, returns empty text or is unreadable, the dictation is still pasted as Roman Hinglish and Studio shows `Kept Roman Hinglish. ...` instead of losing the result. Command mode is unchanged.
+- Central language registry in `src/language.js` with 34 languages: English, Hinglish, auto-detect, 11 common languages (Hindi, Spanish, French, German, Italian, Portuguese, Dutch, Russian, Japanese, Korean, Chinese), 9 more Indian languages (Bengali, Marathi, Tamil, Telugu, Gujarati, Kannada, Malayalam, Punjabi, Urdu) and 11 more world languages (Arabic, Turkish, Vietnamese, Thai, Indonesian, Malay, Polish, Ukrainian, Persian, Hebrew, Swahili). Each profile carries labels, hints, groups and optional prompt; `getState` exposes prompt-free client metadata to the renderer.
+- Grouped language selectors in Studio and Settings built from the main-process registry, `dir="auto"` for last dictation, history, and cleanup previews (RTL-friendly), and clearer engine hints about local multilingual models versus Groq cloud.
+- Tests for the language registry, prompt assembly, Hinglish output planning and Groq translation client. Suite now has 155 tests (152 pass; 3 env-gated integration tests skipped by default).
+
+### Changed
+
+- `src/config.js` now derives valid language codes and `whisperLanguage` from `src/language.js`; `sanitizeSettings` accepts the expanded language list.
+- `buildPrompt` moved to the registry-backed `buildTranscriptionPrompt`, preserving the exact Hinglish Roman-script prompt and 40-word dictionary hint cap; `cleanOptions` accepts the actual English-output state so fallback Roman Hinglish is not treated as English during cleanup.
+- `README.md`, `docs/ROADMAP.md` and `docs/REFERENCE_REVIEW.md` document Hinglish meaning conversion, its Groq key/privacy/fallback behavior and the expanded language list.
+- Version bumped to 0.6.0.
+
+### Fixed
+
+- Selecting Hinglish output `English meaning` previously only changed local capitalization handling; it now performs an actual semantic translation to English (or explicitly falls back to Roman Hinglish with a visible note).
+
 ## [0.5.0] - 2026-12-23
 
 ### Added

@@ -2,185 +2,216 @@
 
 # Yapp
 
-Hold a key, speak, release. Yapp types what you said, right where the cursor is.
+**Stop typing. Start yapping.**
 
-Yapp is local-first voice typing for Windows. Your voice is transcribed on this computer with [whisper.cpp](https://github.com/ggml-org/whisper.cpp) and pasted into whatever app has focus. Nothing is uploaded by default, and Yapp makes no network requests at runtime unless you use the optional Groq cloud key: for Groq cloud transcription, or for AI command mode, which sends only text to Groq.
+Yapp is a Groq-first voice typing app for Windows. Tap a key, speak, and Yapp turns your words into clean text in the app you were already using. It is private by design: no accounts, no telemetry, no automatic downloads, and no audio or text leaves your computer until you dictate with a cloud engine, test your Groq key, or use text rewriting.
 
-Yapp is an independent, clean-room project inspired by [Voxa](https://github.com/bennettc1213/voxa). It shares no code with it; see `docs/REFERENCE_REVIEW.md`.
+## What it does
 
-## Features
+- **Groq cloud transcription by default** - uses `whisper-large-v3` (or the faster `whisper-large-v3-turbo`) with your own Groq API key. No speech model needs to be downloaded.
+- **Optional on-device transcription** - install the whisper.cpp runtime and an English or multilingual model from **Transcription** when you want offline dictation. Yapp shows the size, storage path, and removal controls. It never downloads an engine or model by itself.
+- **Toggle or hold to talk** - default shortcut is `F8`; tap once to start and tap again to stop, or switch to hold-to-talk. `Esc` cancels. The large **Start dictating** control also starts dictation without the shortcut.
+- **Quick overlay** - a compact, non-activating pill shows the live waveform, timer, state, and Stop/Cancel controls without taking focus from your target app. After a command rewrite is pasted, it also offers a brief **Undo** button.
+- **Accurate Hinglish and multilingual input** - 34 languages are grouped in the selector. Hinglish output can stay as Roman Hinglish or be converted to clear English meaning.
+- **Local-first cleanup with optional AI rewriting** - filler removal, stutters, self-corrections, spoken punctuation, voice edits, smart lists, and writing styles run locally. With **Use AI rewriting** on, Yapp makes at most one text-only Groq request for non-Clean writing styles or Hinglish-to-English conversion. Clean English dictation and Raw mode stay local.
+- **Writing styles** - Clean, Email, Chat, Notes, AI prompt, Developer, and Raw. Turn on app-aware styles to infer a style from the foreground app, with up to 50 process/title rules that take precedence.
+- **Dictionary, snippets, and suggestions** - up to 200 dictionary pairs and 200 snippets. Dictionary terms double as transcription hints; snippets expand spoken triggers into longer text. Up to five dictionary suggestions from a dictation are shown for approval and are never applied automatically.
+- **AI command mode with preview, saved instructions, and undo** - select text (or use your last dictation), press `Ctrl+Shift+M`, and say what to do with it: "make it formal", "fix grammar", "summarize this", or "turn it into an email". With **Preview rewrites first** on (default), the rewrite opens in an editable card with **Insert**, **Copy**, and **Discard**; `Ctrl+Enter` inserts. Save up to 20 reusable instructions with short labels and invoke one by saying its label. After an inserted rewrite, **Undo** sends `Ctrl+Z` to the same target within 20 seconds (the overlay shows Undo for 5 seconds). Requires a Groq key; only source text and the resolved instruction are sent, never a recording.
+- **Groq key test** - the Transcription tab has a **Test key** button that checks a pasted or saved key with one minimal text-only chat request (`max_tokens: 1`) and reports the result inline. The key is validated locally first and is never echoed in status or error messages.
+- **Sound cues** - short non-blocking start and stop tones confirm when Yapp is listening. Cues are on by default and can be muted in General.
+- **History and statistics** - the last 300 dictations with raw/cleaned/command modes, search, copy, today's word count, and estimated typing time saved.
+- **Target-aware pasting and safe clipboard restore** - Yapp records the foreground app when dictation starts and checks it again before sending text. Terminals and shells receive `Ctrl+Shift+V`; other apps receive `Ctrl+V`. If the target changed, Yapp copies instead of pasting and shows a notice. Before a paste or selection capture, Yapp snapshots all clipboard formats and restores them afterwards only while the clipboard still matches what Yapp wrote and its Windows sequence number has not changed. A newer copy made by you is preserved even if it has the same text. When paste is disabled or fails, the result is intentionally left on the clipboard as a recoverable fallback.
+- **Dark, light, and system themes** - dark is the default. Settings are organised into General, Shortcuts, Transcription, Writing Styles, Dictionary, Snippets, History, and About.
 
-- **Talk keys** - hold a chord (default `Left Ctrl + Left Alt`, up to 3 keys) and speak. Release to transcribe and paste. A quick tap toggles hands-free listening; tap again to finish. `Esc` cancels a recording.
-- **Quick dictation popup** - click the talk pad instead of using the chord. Yapp steps aside and a compact always-on-top bar (which never takes focus) shows listening state, live levels, a timer and Stop/Cancel. Stop to clean and paste into the app you were in; Cancel or `Esc` discards it. Yapp waits in the tray afterwards.
-- **On-device transcription** - whisper.cpp with a GGML model (`ggml-small.en.bin` by default), multi-threaded, language selectable (English, Hinglish, auto, Spanish, French, German, Italian, Portuguese, Dutch, Russian, Hindi, Japanese, Korean, Chinese). A warm whisper-server keeps the model in memory, so each dictation only pays for decoding.
-- **Hinglish** - Hindi + English speech typed in Roman letters ("kal meeting hai"): pick Hinglish on the Studio screen or in Settings. For the best accuracy use the Groq cloud engine (`whisper-large-v3`); the local engine uses the multilingual model with a Roman-script prompt, plus a rule-based Devanagari-to-Latin fallback (typed-Hinglish spellings like `karna`, `nahi`, `theek`, `meeting`), and is noticeably less accurate on Hindi.
-- **Groq cloud engine (optional)** - switch Settings -> Transcription engine to Groq cloud to transcribe with `whisper-large-v3` (or `whisper-large-v3-turbo`) instead of the local model. Much better Hindi, Hinglish and non-English accuracy, and faster on slow CPUs. Off by default; the API key is encrypted with the operating system's secure storage (Electron `safeStorage`) and is never written to the renderer, logs or command lines. Recordings are uploaded only while this engine is selected. AI command mode uses the same saved key for text-only rewrites.
-- **AI command mode** - select text in any app, press the command shortcut (default `Left Ctrl + Left Shift + M`), and say what to do with it: "make it formal", "fix grammar", "make it shorter", "summarize" or "turn it into an email". With no selection, Yapp uses your last dictation. Groq's `llama-3.3-70b-versatile` chat model applies the instruction, and the result is pasted or copied like a normal dictation; the instruction is never included in the output. Command mode needs a Groq API key even when transcription runs on this computer.
-- **Writing styles** - choose Clean, Email, Chat, Notes, AI prompt, Developer or Raw in Settings. Styles reshape cleaned text locally (paragraphs, bullet lists, task framing, or fenced blocks for likely code) without calling an AI or inventing facts. Raw skips clean-up and keeps the words as heard.
-- **App-aware styles** - turn on Match style to the active app to pick a style from the last app used outside Yapp: AI chats get AI prompt, editors and terminals Developer, mail apps Email, chat apps Chat and note apps Notes. Add app rules (process name or window title, up to 50) to map any other app; rules beat automatic matching, and your manual style is the fallback. Detection reads only the foreground process name and window title locally in the helper.
-- **Clean-up** - removes fillers ("um", "uh", ...) and stuttered words, resolves self-corrections ("actually", "no wait", "I mean", "scratch that", Hinglish cues like "mera matlab", "uski jagah", "rehne do"), supports "delete/remove last word", "delete/remove last sentence", "undo that" and "start bullet list", turns spoken punctuation into symbols, fixes capitalization, and formats spoken numbered sequences ("one... two... three...", "ek... do... teen...") as smart lists. For Hinglish, Settings can either keep Roman Hinglish or convert the meaning to English.
-- **Spoken commands** - `new line`, `next line`, `line break`, `new paragraph`, `next paragraph`, `comma`, `period`, `question mark`, `exclamation mark`, `full stop`, `open/close parenthesis`, `open/close bracket`, `open/close brace`, `open/close quote`, `ellipsis`, `semicolon`, `colon`, `dash`, `hyphen`, `press tab`, `press enter`, plus `delete/remove last word`, `delete/remove last sentence`, `undo that`, `start bullet list` and Hinglish equivalents (`last word hata do`, `last sentence hata do`, `rehne do`).
-- **Dictionary and snippets** - replace words or phrases after transcription; dictionary targets are also passed to whisper as a prompt so names come out right the first time. Snippets expand a spoken trigger into a longer block of text. Try them on the spot in the Words tab.
-- **History** - the last 300 dictations, searchable and copyable, with today's words, average words per minute and estimated typing time saved. Raw, cleaned and command-mode text are kept and badged.
-- **Controls** - writing style, app-aware matching and per-app rules, command shortcut, transcription engine (local or Groq cloud), microphone picker, paste or copy-only, clean-up on/off (raw mode), system/light/dark theme, tray icon, single instance.
-- **Private by default** - no accounts, no telemetry. Transcription stays on the computer unless you turn on Groq cloud; command mode sends only the source text (selection or last transcript) and your spoken instruction to Groq when you invoke it, and app detection never leaves the machine. The key can be removed at any time. The renderer is sandboxed with context isolation, a strict Content Security Policy, validated IPC senders, and no remote assets.
+## Privacy and data
+
+- Yapp has no accounts, ads, analytics, or telemetry.
+- **Groq cloud transcription** uploads the recording only while you dictate with the Groq engine selected.
+- **AI rewriting and Hinglish-to-English** send only transcript text. **AI command mode** sends only the selected source text (or last dictation) and the resolved instruction. **Test key** sends one minimal `"Reply with OK."` chat request and nothing from your history or documents. None of these send audio.
+- **Command preview** stays on this computer until you choose **Insert** or **Copy**; only then is the final text saved to history. **Discard** saves nothing. **Saved instructions**, dictionary, snippets, history, and settings are stored locally and are not uploaded on their own.
+- If AI rewriting is unavailable (no key, network failure, timeout, or invalid response), Yapp falls back to its local cleanup/formatting and reports the fallback instead of dropping your dictation.
+- The Groq API key is encrypted with Windows secure storage (Electron `safeStorage` / DPAPI) and is never shown again in the interface, logged, placed on a command line, or echoed by the key test. You can remove it at any time.
+- Groq use is subject to Groq's rate limits and terms; paid usage or provider charges may apply depending on your Groq account and model. Yapp has no mandatory subscription.
+- Microphone, foreground-process, and window-title handling stays local in `yapp-helper.exe`.
+- The renderer is sandboxed with context isolation, a strict Content Security Policy, sender-validated IPC, and no remote assets.
+
+### Where files live
+
+- Settings, dictionary, snippets, saved instructions (up to 20), history (up to 300 entries), and the encrypted key live in `%APPDATA%\Yapp\yapp.json`.
+- Optional offline files live under `%APPDATA%\Yapp\offline` (`whisper` for the runtime and `models` for weights). Remove them from the Transcription tab or delete that folder.
+- Temporary recordings live in `%TEMP%\yapp` and are deleted after transcription; stale files older than a day are swept at startup.
 
 ## Requirements
 
-- Windows 10/11 (x64)
-- [Node.js](https://nodejs.org) 18 or newer (tested on Node 24)
-- .NET Framework 4 `csc.exe` (ships with Windows) to build the small native helper
-- About 500 MB per model for the local engine (English-only by default, multilingual optional); no model is needed if you only use Groq cloud
-- A free [Groq API key](https://console.groq.com/keys) for the optional Groq cloud engine or AI command mode
+- Windows 10 or 11, x64.
+- A free [Groq API key](https://console.groq.com/keys) for default cloud transcription, AI rewriting, AI command mode, Hinglish-to-English conversion, and key tests.
+- No runtime, model, or admin download is needed for Groq use. Optional on-device dictation adds the whisper.cpp runtime plus approximately 488 MB per model.
 
-## Quick start
+## Install and run
 
-```powershell
-npm install
-npm run setup          # downloads whisper.cpp and a model to %USERPROFILE%\whisper (skip if you only want Groq cloud)
-npm run build:helper   # compiles helpers\YappHelper.cs to bin\yapp-helper.exe
-npm start
-```
+Use `dist\Yapp-Setup-0.8.0.exe` to install per user, or run `dist\Yapp-0.8.0-portable.exe` without installing. Both builds are currently unsigned, so Windows SmartScreen may ask you to confirm before running (`More info` -> `Run anyway`). Verify downloaded binaries with `npm run verify:sign`; see `docs/SIGNING.md` for the signing pipeline.
 
-If the engine and model are already on disk, `setup` skips the download. For the local engine with Hinglish, Hindi or any non-English language, also fetch the multilingual model once:
-
-```powershell
-npm run setup -- -Model small
-```
-
-To use Groq cloud instead, open Settings -> Transcription engine, pick Groq cloud, paste a free key from [console.groq.com/keys](https://console.groq.com/keys), and press Save key. No download is needed; Hinglish, Hindi and every other language work as soon as the key is saved. The same key also enables AI command mode while transcription stays local.
-
-Options:
-
-```powershell
-npm run setup -- -Model base.en          # smaller, faster, less accurate model
-npm run setup -- -EngineDir D:\whisper   # install somewhere else
-npm run setup -- -Force                  # re-download
-```
-
-`setup` installs `whisper-cli.exe` (with its DLLs) into `<EngineDir>\bin` and `ggml-<Model>.bin` into `<EngineDir>`. `bin\` in the repository is ignored by git.
-
-### Finding the engine at runtime
-
-Yapp looks for the engine and helper in this order:
-
-1. `YAPP_WHISPER_CLI`, `YAPP_WHISPER_SERVER`, `YAPP_WHISPER_MODEL`, `YAPP_HELPER` environment variables
-2. `<app>\bin\whisper\whisper-cli.exe`, `<app>\bin\whisper\whisper-server.exe`, `<app>\bin\models\ggml-*.bin`, `<app>\bin\yapp-helper.exe`
-3. `%USERPROFILE%\whisper\bin\whisper-cli.exe`, `%USERPROFILE%\whisper\bin\whisper-server.exe`, `%USERPROFILE%\whisper\ggml-{small,base}.en.bin`, `%USERPROFILE%\whisper\ggml-{small,base}.bin`
+On first launch, open **Transcription**, paste a Groq API key, press **Save key**, and optionally press **Test key** to confirm it works. If you prefer offline dictation, scroll to **Offline transcription** and download the engine and a model explicitly, then choose **Offline whisper.cpp** as the engine.
 
 ## Using Yapp
 
 | Action | How |
 | --- | --- |
-| Talk | Hold your talk keys, speak, release |
-| Hands-free | Tap the talk keys once, then tap again to finish; clicking the talk pad starts quick dictation with the floating popup |
-| Quick popup | Click the talk pad. Yapp steps aside so your previous app keeps focus; click Stop in the popup (or tap the talk keys) to clean and paste, or Cancel/`Esc` to discard. Click the tray icon to reopen Yapp |
-| Cancel | Press `Esc` while listening, or click Cancel in the popup |
-| Change the chord | Studio or Settings -> Change shortcut, then hold the keys you want (up to 3 valid keys, e.g. modifiers, letters, digits, F-keys); `Esc` cancels |
-| Command mode | Select text in any app (or use your last dictation), press the command shortcut, then say an instruction like "make it formal" or "fix grammar"; the result is rewritten by Groq and pasted or copied |
-| Change command shortcut | Settings -> Command shortcut -> Change shortcut, then hold a modifier plus one other key (for example `Ctrl + Shift + M`); `Esc` cancels. It cannot contain your whole talk chord |
-| Finish a sentence | Say "press enter" at the end to send Enter after pasting |
-| Undo a phrase | Say "actually ..." / "no wait ..." / "I mean ..." / "scratch that", or use "delete last word", "delete last sentence" or "undo that" |
+| Start or finish dictation | Tap the talk shortcut (`F8` by default) in Toggle mode, or hold it in Hold mode |
+| Start without the shortcut | Press **Start dictating** in Yapp, then click into the app you want to type in before dictation finishes |
+| Switch the talk shortcut | Shortcuts -> Talk shortcut -> Change, then press the keys you want (1-3 keys); `Esc` cancels |
+| Cancel | `Esc` while recording, or Cancel in the overlay |
+| Command mode | Select text, press `Ctrl+Shift+M`, say an instruction or saved label, then review the preview (or get the result directly if preview is off) |
+| Use a saved instruction | Shortcuts -> Saved instructions; add a label and full instruction, then say the label in command mode |
+| Use or edit a preview | In the Command preview card choose **Insert** (`Ctrl+Enter`), **Copy**, or **Discard** |
+| Undo a pasted rewrite | Click **Undo** in the overlay (shown for 5 seconds) or in Yapp's Undo bar (within 20 seconds) |
+| Change command shortcut | Shortcuts -> Command shortcut -> Change; it needs a modifier plus one key and cannot be the same as the whole talk shortcut |
+| Mute sound cues | General -> Sound cues (on by default) |
+| Finish with Enter | End your dictation with "press enter" |
+| Correct yourself | Say "actually ...", "no wait ...", "I mean ...", or "scratch that"; or say "delete last word", "delete last sentence", "undo that" |
 
-Spoken language has its own quick selector on the Studio screen (also in Settings), so you can flip between English and Hinglish without opening Settings.
+### Shortcuts and timing
 
-After each dictation the cleaned text is pasted with `Ctrl+V` (or copied to the clipboard if auto-paste is off). Pasting uses the clipboard, so the clipboard will hold the dictated text afterwards. In quick mode, Stop transcribes and cleans the recording, pastes into the app that has focus, reports Pasted or Copied in the bar, and hides the bar; Yapp stays in the tray until you reopen it. If Yapp itself regained focus before pasting, it steps aside again first. Command mode uses the same paste/copy path with the rewritten text and shows Command / Rewriting in the popup.
+- Default talk shortcut: `F8` (Toggle mode). Hold mode is available in Shortcuts and General.
+- Default command shortcut: `Left Ctrl + Left Shift + M`.
+- `Esc` cancels the current recording.
+- Clips shorter than 0.3 seconds or without detectable speech energy are discarded so accidental taps do not produce hallucinated text.
+- The voice activity detector can auto-finish quick/hands-free recordings after a pause once speech was detected.
+- Yapp pastes only into a target window it can positively identify. If the capture started while Yapp itself was in front, it uses the fresh foreground app after stepping aside. If the capture started with a known target window and Yapp still holds focus after hiding (for example after clicking Insert in the preview), the helper briefly restores that exact window, but only when no other external app is in front. If no external app is in front, or the original target changed, Yapp copies the text and says so instead of pasting blindly.
 
-Recordings under 0.3 seconds or with no speech energy are discarded without calling the engine, so an accidental tap never produces a hallucinated word.
+### Transcription
 
-### Settings
+**Groq cloud (default):** select `whisper-large-v3` for best accuracy or `whisper-large-v3-turbo` for speed. The Groq key is required. Audio is uploaded only for the active request.
 
-| Setting | Default | Notes |
-| --- | --- | --- |
-| Talk keys | Left Ctrl + Left Alt | 1-3 keys; `Esc` cannot be used |
-| Command shortcut | Left Ctrl + Left Shift + M | A modifier plus one letter, digit, F-key or navigation key; cannot contain the whole talk chord. Requires a Groq key; Settings warns if Windows cannot register it |
-| Microphone | System default | Names come from WinMM and are capped at 31 characters by Windows |
-| Language | English | English uses the `.en` model locally; Hinglish, Hindi and other languages need the multilingual model locally (`npm run setup -- -Model small`), or Groq cloud; `auto` detects the language and converts Devanagari results to Roman letters (pick Hindi to keep Devanagari) |
-| Hinglish output | English meaning | For Hinglish, `English` keeps the meaning in clear English; `Roman Hinglish` keeps Hindi + English in Latin letters as typed |
-| Transcription engine | On this computer | `On this computer` = whisper.cpp locally; `Groq cloud` = upload to Groq `whisper-large-v3` (or `whisper-large-v3-turbo`) with your API key |
-| Groq API key | empty | Stored encrypted in `yapp.json` via OS secure storage; never shown again after saving; Remove deletes it. Also used for AI command mode |
-| Hands-free tap | On | Off means hold-to-talk only |
-| Paste automatically | On | Off copies to the clipboard instead |
-| Start with Windows | Off | Opens Yapp in the tray when you sign in; also available in the tray menu. Off until you turn it on |
-| Clean up dictation | On | Master switch; off keeps raw whisper output and disables the style controls |
-| Remove filler words | On | |
-| Spoken commands | On | Spoken punctuation, line breaks, voice edits and `press enter` / `press tab` |
-| Smart lists | On | Turns spoken sequences like "one... two... three..." or "ek... do... teen..." into a numbered list |
-| Capitalize sentences | On | |
-| Writing style | Clean | `Clean`, `Email`, `Chat`, `Notes`, `AI prompt`, `Developer` or `Raw`; applied locally after clean-up, dictionary and snippets. `Raw` skips clean-up |
-| Match style to the active app | Off | Picks a built-in style from the last app used outside Yapp (local process name and window title only); manual style is the fallback |
-| App rules | empty | Up to 50 rules mapping a process name or window-title text to a style; rules win over automatic matching. Press Save rules to commit changes |
+**Offline whisper.cpp (optional):** download the runtime and at least one model from the Transcription tab. `small.en` is for English; the multilingual `small` model is needed for Hinglish, Hindi, and other languages. The app shows download progress, disk location, installed state, and a remove control. Nothing is downloaded until you press Download and confirm.
 
-### Writing styles and app profiles
+**Languages:** English, Hinglish, auto-detect, Hindi, Spanish, French, German, Italian, Portuguese, Dutch, Russian, Japanese, Korean, Chinese, Bengali, Marathi, Tamil, Telugu, Gujarati, Kannada, Malayalam, Punjabi, Urdu, Arabic, Turkish, Vietnamese, Thai, Indonesian, Malay, Polish, Ukrainian, Persian, Hebrew, and Swahili.
 
-Styles run locally after clean-up and dictionary/snippet replacement. They never call an AI and never add facts:
+**Hinglish:** choose Hinglish as the language and either **English meaning** (default) or **Roman Hinglish**. English conversion needs a Groq key; without one, or if the request fails, Yapp keeps Roman Hinglish and shows a fallback notice. Review model-generated translations before sending.
 
-- **Clean** - the default tidy-up.
-- **Email** - keeps paragraphs, and splits long multi-sentence text into two paragraphs.
-- **Chat** - removes line breaks so the message is quick to send.
-- **Notes** - turns sentences or lines into `-` bullet points.
-- **AI prompt** - frames prose as `Task:` with `-` items.
-- **Developer** - wraps code-like paragraphs in triple-backtick fences and leaves already fenced or list blocks alone.
-- **Raw** - skips clean-up and pastes the words as heard (spaces normalized).
+### Cleanup and writing styles
 
-Style controls are disabled when **Clean up dictation** is off. App profiles use only the foreground process name and window title, read locally by `yapp-helper.exe`; Yapp ignores its own window and remembers the last external app. Built-in profiles cover AI chats (AI prompt), code editors/terminals (Developer), mail (Email), chat apps (Chat) and note apps (Notes). Per-app rules match a process such as `whatsapp.exe` or `Code` (the `.exe` suffix is optional), or a window-title substring of at least 2 characters; rules take precedence over automatic matching, and your selected Style is the fallback. Process and window details stay on this computer.
+Local cleanup fixes sentence capitals, removes fillers and stutters, resolves self-corrections, applies spoken punctuation and voice edits, formats spoken numbered lists, expands dictionary entries and snippets, then applies the selected style. Snippets are protected from later cleanup and applied in one pass. Settings let you disable cleanup, individual cleanup features, or AI rewriting.
+
+The writing styles are **Clean**, **Email**, **Chat**, **Notes**, **AI prompt**, **Developer**, and **Raw**. Raw skips cleanup. With **Use AI rewriting** enabled, non-Clean styles use one text-only Groq request; turning it off keeps formatting deterministic and local. **Match style to the active app** and custom app rules use only the foreground process name and window title.
 
 ### AI command mode
 
-AI command mode rewrites text you already have:
+1. Select text in another app, or rely on your last dictation.
+2. Press the command shortcut (default `Ctrl+Shift+M`).
+3. Say an instruction, for example "make it formal" or "turn this into an email" — or say the label of a saved instruction.
+4. With **Preview rewrites first** on (default), Yapp opens a **Command preview** with the rewrite. Edit it if needed, then choose **Insert** (`Ctrl+Enter`), **Copy**, or **Discard**. With preview off, the result is pasted or copied immediately.
+5. After a rewrite is inserted, choose **Undo** to send `Ctrl+Z` to that same app. The overlay offers Undo for 5 seconds; Yapp's Undo bar remains within the 20-second undo window.
 
-1. Select text in any app, or make sure you have dictated something this session.
-2. Press the command shortcut (default `Left Ctrl + Left Shift + M`). The helper captures the selection using `Ctrl+C`; if no selection is found, Yapp uses the last dictation's cleaned text (or raw text if there is no cleaned text).
-3. Say the instruction after the overlay switches to Command, for example "make it formal", "fix grammar", "make it shorter", "summarize this", "turn it into an email" or "make it a prompt".
-4. Yapp transcribes the instruction with the selected engine, then sends the source text and instruction to Groq's `llama-3.3-70b-versatile` chat model. The rewritten text is pasted or copied like a normal dictation. The overlay shows Rewriting..., and history records the result with a Command badge.
+Command mode requires a Groq key and internet access even when transcription is set to the offline engine. Source text is capped at 12,000 characters, the spoken instruction at 1,000 characters, and the edited preview at 50,000 characters. If selection capture fails because an app blocks copying, Yapp falls back to the last dictation. Missing keys, network errors, rate limits, and empty responses show an error and do not overwrite your source. The instruction is not included in the output.
 
-Notes:
+**Saved instructions:** save up to 20 commands with a label (up to 40 characters) and full instruction (up to 500 characters) in Shortcuts. Saying the label (ignoring case and punctuation) applies the full instruction; partial or unmatched speech is sent as the instruction you actually said. Labels must be unique. Instructions are stored locally in `yapp.json`.
 
-- Requires a saved Groq API key and an internet connection, even when transcription runs on this computer. Groq receives only the source text (selection or last transcript), your transcribed instruction and the fixed rewrite system prompt.
-- Source is capped at 12,000 characters and the instruction at 1,000 characters. Missing keys, timeouts, rate limits and empty rewrites show an error and paste nothing; the original text stays untouched.
-- The command shortcut must be a modifier plus one supported key and cannot contain the whole talk chord, because the helper hook would trigger dictation first. If Windows cannot register the shortcut (for example another app owns it), Settings shows a warning and you can pick another combination.
-- Selection capture depends on `Ctrl+C`. Apps that block copying, or a selection identical to the current clipboard text, can yield no selection; Yapp then falls back to the last dictation. `Esc` cancels while the command is being recorded.
-- The instruction is never included in the rewritten output. Unrelated clipboard contents and app details are not sent to Groq.
+**Preview and undo details:** history records a command only when you choose Insert or Copy, not when you discard it. Insert restores the original target window when Yapp was holding focus, revalidates it, and pastes; if the target changed, Yapp copies instead of pasting and shows a notice. Undo is available only for an inserted rewrite, restores and revalidates the target first, waits for the helper to confirm `Ctrl+Z` was sent, and relies on the app's native undo; a new capture, Copy, or Discard clears the undo state. Copy and Discard cannot be undone.
 
-### Groq cloud engine
+**Sound cues:** short tones play when listening starts and stops. The start cue plays once per capture; the stop cue is skipped when you cancel. Turn **Sound cues** off in General to mute them.
 
-The local engine is private and works offline, but the `small` model is mediocre at Hindi and code-mixed Hinglish (it slips into Devanagari, mishears common words and produces stiff transliterations). Groq runs OpenAI's `whisper-large-v3` on fast hardware, which handles Hindi, English and Hinglish mixed together far better and returns Roman-script text when asked.
+**Test key:** **Test key** in Transcription validates a pasted (unsaved) key or the saved encrypted key locally, then sends one minimal chat request (`"Reply with OK."`, `temperature: 0`, `max_tokens: 1`) to Groq. A success message confirms the key was accepted; failures are mapped to clear messages with a 15-second timeout, and the key is never echoed or saved by the test.
 
-1. Create a free API key at [console.groq.com/keys](https://console.groq.com/keys).
-2. In Yapp open Settings -> Transcription engine and choose **Groq cloud**.
-3. Paste the key and press **Save key**. The status bar and System card switch to `Ready · Groq cloud · whisper-large-v3 · key saved`, and the local whisper-server is stopped to free memory.
-4. Pick your language (Hinglish, Hindi, English, ...) and dictate as usual.
+## Settings reference
 
-Notes:
+| Setting | Default | Notes |
+| --- | --- | --- |
+| Talk shortcut | `F8` | 1-3 keys, rebindable; cannot be `Esc` |
+| Talk mode | Toggle | Toggle or Hold |
+| Command shortcut | `Left Ctrl + Left Shift + M` | Modifier plus one key; must not contain the whole talk shortcut |
+| Microphone | System default | Up to 31 characters as reported by WinMM |
+| Language | English | 34 choices; Hinglish and non-English need Groq or the multilingual model offline |
+| Hinglish output | English meaning | English meaning or Roman Hinglish |
+| Engine | Groq cloud | Groq cloud or Offline whisper.cpp |
+| Groq model | `whisper-large-v3` | `whisper-large-v3` or `whisper-large-v3-turbo` |
+| Writing style | Clean | Clean, Email, Chat, Notes, AI prompt, Developer, Raw |
+| Use AI rewriting | On | One text-only Groq request for non-Clean styles or Hinglish meaning; off uses local formatting |
+| Match style to active app | Off | Infers a style from the foreground app; manual style is the fallback |
+| App rules | None | Up to 50 process/title rules; rules win over inference |
+| Clean up dictation | On | Master local cleanup switch |
+| Remove fillers / Spoken punctuation / Fix capitals / Smart lists | On | Individual cleanup controls |
+| Paste automatically | On | Off copies the result instead; detected terminals receive `Ctrl+Shift+V` |
+| Sound cues | On | Short start/stop tones; turn off in General to mute |
+| Preview rewrites first | On | Command mode opens an editable preview before Insert/Copy/Discard |
+| Saved instructions | None | Up to 20 commands; label up to 40 characters, instruction up to 500 |
+| Start with Windows | Off | Opt-in tray launch at sign-in |
+| Theme | Dark | Dark, Light, or System |
+| Dictionary | None | Up to 200 pairs; key up to 80 characters, replacement up to 400 |
+| Snippets | None | Up to 200 pairs; trigger up to 80 characters, text up to 2,000 |
+| History | Last 300 | Searchable; raw, cleaned, and command entries; command previews are recorded only on Insert/Copy |
 
-- `whisper-large-v3` is the most accurate, especially for Hinglish; `whisper-large-v3-turbo` is faster and cheaper with slightly lower accuracy.
-- Recordings are uploaded to Groq only while this engine is selected. Switching back to **On this computer** stops audio uploads; AI command mode still makes a text-only Groq request when you invoke it.
-- The same key powers AI command mode with Groq's `llama-3.3-70b-versatile` chat model. Command mode sends only text (the selection or last transcript plus your instruction), never audio.
-- The key is encrypted with Windows DPAPI through Electron `safeStorage`, is never sent to the renderer window, never logged, and never put on a command line. Removing the key deletes it from `yapp.json`.
-- Groq's free tier has rate limits; a 429 shows "Groq rate limit reached. Wait a moment and try again." A rejected key shows "Groq rejected the API key. Check it in Settings."
-- Local dictionary words are still sent as the transcription prompt; clean-up, snippets and history work the same with both engines.
+## 0.8.0 packaging check
 
-## Data
+Unsigned 0.8.0 builds measured on the same Windows 11 x64 environment, without an API key:
 
-Everything is stored in one JSON file: `%APPDATA%\Yapp\yapp.json` (settings, dictionary, snippets, history; history is capped at 300 entries). If you save a Groq API key, the file also holds `cloudKey`: the key encrypted by Windows DPAPI (base64), never plain text. Writes are atomic (temp file + rename), debounced, and flushed on quit. Temporary recordings live in `%TEMP%\yapp` and are deleted right after transcription; stale files older than a day are swept at startup.
+| Artifact | 0.7.0 | 0.8.0 | Notes |
+| --- | --- | --- | --- |
+| Installer | 107.7 MiB | 107.7 MiB | `Yapp-Setup-0.8.0.exe`; 112,935,636 bytes (+7.3 KB). Target ≤150 MB met. |
+| Portable executable | 97.8 MiB | 97.8 MiB | `Yapp-0.8.0-portable.exe`; 102,580,888 bytes. |
+| `win-unpacked` | 309.8 MiB | 309.8 MiB | 25 files, 309.81 MiB; helper is 28,672 bytes (+1.0 KiB). |
+| Clean per-user install | 309.9 MiB (26 files) | 310.0 MiB (26 files) | Includes the uninstaller; target ≤350 MB met, excluding user data and optional models. |
 
-Reset everything by quitting Yapp and deleting that file. The Settings tab has a button that opens the folder.
+The packaged `win-unpacked` build, a clean silent install (309.97 MiB, 26 files), and the portable executable each launched in an isolated profile with version `0.8.0`, helper/hook ready, the new settings defaults, saved-instruction persistence, key-test guidance, the preview bar, the missing-key error path, and the overlay error state. No renderer console errors were recorded. The packaged helper matches `bin\yapp-helper.exe` by SHA-256 (`752EBE049A9B0D3A18273591F8491471F81D264500470A43AE45C9DE27B1BC78`). The 0.7.0 performance measurements below were not re-run for 0.8.0 because the runtime and transcription engine versions are unchanged; packaging size grew only by the small app and helper additions.
+
+## Measured 0.7.0 results versus 0.6.0
+
+Measured on Windows 11 x64 (12 logical CPUs, 15.6 GiB RAM) in December 2026, unsigned builds, isolated profiles, and no API key. These are point measurements, not guarantees; disk cache, antivirus scanning, CPU, and optional offline models change the numbers. Process totals are sums from process listings; working set can double-count shared Electron pages.
+
+| Metric | 0.6.0 baseline | 0.7.0 | Notes |
+| --- | --- | --- | --- |
+| Installer | 954.2 MiB | 107.7 MiB | `Yapp-Setup-*.exe`; target ≤150 MB met. |
+| Portable executable | 1355.3 MiB | 97.8 MiB | Single-file build. |
+| Installed footprint | 1355.2 MiB (101 files) | 309.9 MiB (26 files) | Clean per-user install; target ≤350 MB met, excluding user data and optional models. |
+| Idle RAM, working set | 1011.0 MiB | 359.7–368.8 MiB | About 11 seconds after launch, app + helper, no user models. |
+| Idle RAM, private bytes | 2785.2 MiB | 183.3–190.9 MiB | 0.6.0 had started its bundled `whisper-server.exe` at idle; 0.7.0 Groq mode does not start a local model. |
+| Startup to renderer page, first run after install | 858 ms | 1004 ms | One sample; page visible after spawn. |
+| Startup to helper ready, first run after install | 2946 ms | 5796 ms | One sample; the 0.7.0 first run included cold helper/antivirus overhead. A repeated fresh-profile run took 1612 ms. |
+| Startup, warm runs | page 358–408 ms; helper 1075–1126 ms | page 356–416 ms; helper 656–1039 ms | Two warm launches per version; 0.7.0 warm helper median 948 ms versus 1101 ms for 0.6.0. |
+| Local transcription, cold server + first request | 4631 ms | 4678 ms | 7.95 s 16 kHz mono English TTS clip, `small.en`, 8 threads. |
+| Local transcription, warm server median | 3034 ms | 3103 ms | Three warm requests (runs: 2994–3296 ms vs 2982–3127 ms). Engine modules are byte-identical; transcription speed is effectively unchanged. |
+
+File-level breakdown:
+
+- **0.6.0 largest installed files:** `ggml-small.en.bin` 465.0 MiB, `ggml-small.bin` 465.0 MiB, `Yapp.exe` 239.3 MiB, `libopenblas.dll` 48.8 MiB, `dxcompiler.dll` 24.6 MiB. The two models plus the bundled whisper runtime account for roughly 1 GiB of the footprint.
+- **0.7.0 largest installed files:** `Yapp.exe` 239.3 MiB, `dxcompiler.dll` 24.6 MiB, `resources.pak` 12.6 MiB, `icudtl.dat` 10.3 MiB, `vk_swiftshader.dll` 5.2 MiB. Only the 26,112-byte helper sits in `resources\bin`; no Whisper binaries or models are present, and `en-US` is the only locale.
+- The remaining 0.7.0 footprint is predominantly the Electron/Chromium runtime. Electron was retained intentionally: a runtime migration would require a separate architecture and Windows-integration project.
+
+The transcription measurement uses only the optional local engine (headless `whisper-server.exe` with the existing `ggml-small.en.bin`) so it is a like-for-like engine comparison. Live Groq latency was not measured because no API key was available. The cold local number includes server startup; the warm number is the per-dictation cost once loaded. Groq mode avoids that idle model footprint until you explicitly enable an offline engine.
+
+## Manual real-app checks
+
+Automated tests and packaged probes cover startup, UI state, helper IPC, target/clipboard IDs, clean install/uninstall, and the default error path. They cannot prove every third-party app's focus and insertion behavior. Before a public release, manually verify on Windows:
+
+1. Dictate into Gmail and Outlook: expect formal email wording; press `Esc` while recording and confirm nothing is pasted.
+2. Dictate into WhatsApp Desktop and WhatsApp Web (browser title detection): expect casual wording, preserved newlines, and no automatic send.
+3. Dictate into Notion and Obsidian: expect concise structured notes; try a spoken checklist and verify line breaks remain real newlines.
+4. Dictate into ChatGPT, Claude, and Gemini: expect an actionable prompt, not an answer; test a manual style override and Raw mode.
+5. Dictate into VS Code, Windows Terminal, PowerShell, and Notepad: preserve code identifiers, braces, URLs, and casing; confirm `Ctrl+Shift+V` inserts in terminals and `Ctrl+V` in browsers; test target changes mid-dictation and confirm Yapp copies with a notice instead of pasting into the new window.
+6. With an older clipboard item (text plus an image or file if available), dictate once with paste enabled. Confirm the clipboard is restored. Then copy a new item during a long dictation and confirm it is not overwritten.
+7. Command mode: rewrite selected text and last dictation; edit the preview, then test Insert (`Ctrl+Enter`), Copy, and Discard. Switch targets before Insert and confirm the copy fallback notice. Confirm history records only Insert/Copy.
+8. Save several instructions, restart Yapp, and invoke labels with different case/punctuation. Confirm partial and unmatched speech is sent as spoken, duplicate labels are refused, and removing an instruction works.
+9. After a command rewrite pastes, click Undo in the overlay within 5 seconds and confirm the target reverts. Repeat from Yapp's Undo bar within 20 seconds, then switch targets before Undo and confirm nothing is undone and a notice appears.
+10. Listen to start/stop cues in Toggle, Hold, and Command modes; cancel a recording and confirm no stop cue; mute Sound cues in General and confirm silence.
+11. Enter a real Groq key, save it, and use Test key; then test a pasted unsaved key, an invalid key, a revoked key, an offline network, and a rate-limited response. Confirm the key is never echoed. With the offline engine installed, remove it and confirm local paths are cleared.
+12. Test install, launch, and uninstall as a normal standard user and confirm shortcuts and uninstall registry entries are removed.
+
+**Elevated windows:** Yapp runs at normal user integrity, while Windows UIPI blocks synthetic input from a medium-integrity process into elevated (administrator) windows. Pasting into an elevated terminal or editor may therefore fail or require a manual `Ctrl+V` from the clipboard fallback. This environment had no automated way to approve a UAC prompt, so elevated-window behavior was not verified; run Yapp at the same elevation as the target if that workflow is required. Do not run Yapp elevated for ordinary apps.
 
 ## Development
 
 ```powershell
-npm test               # node --test: unit tests + IPC/cleanup/history/dictation/helper/whisper
-npm run smoke          # boots Electron, waits for the renderer, exits 0 with SMOKE_OK
-npm run build:helper   # rebuild bin\yapp-helper.exe after editing helpers\YappHelper.cs
-npm run icons          # regenerate assets\icon.png and assets\tray.png
-npm run dist           # electron-builder: NSIS installer + portable exe in dist\
+npm install
+npm run build:helper   # compile helpers\YappHelper.cs into bin\yapp-helper.exe
+npm test               # Node unit tests
+npm run smoke          # boot Electron and verify the renderer with SMOKE_OK
+npm start              # run the development app
+npm run dist           # unsigned NSIS installer and portable build into dist\
 ```
 
-### Packaging
+`npm.cmd` is recommended in PowerShell if script execution policy blocks `npm.ps1`. The helper is built once and warmed at startup so recording starts without a cold microphone or hook. The packaging configuration includes only the helper, the renderer, Electron, notices, and license; it does not bundle whisper.cpp, models, Python, or development dependencies.
 
-`npm run dist` produces `dist\Yapp-Setup-<version>.exe` (per-user NSIS installer, install folder selectable, Start menu and desktop shortcuts) and `dist\Yapp-<version>-portable.exe` (single-file portable). Both bundle `yapp-helper.exe`, `whisper-cli.exe`/`whisper-server.exe` with their DLLs, and the `ggml-small.en.bin` and `ggml-small.bin` models, so the installed app needs no `npm run setup` and no internet for on-device dictation (about 2 GB installed). Before building, `bin\` must be populated (it is gitignored): `npm run build:helper`, whisper binaries in `bin\whisper`, and the two models in `bin\models`. The default build is unsigned, so SmartScreen warns on first run. Signing is wired up but needs your own certificate: `npm run dist:signed` signs with a PFX (`CSC_LINK`/`CSC_KEY_PASSWORD`) or an installed certificate-store EV/HSM certificate, `npm run dist:azure` signs with Azure Trusted Signing, and `npm run verify:sign` checks the output; see `docs/SIGNING.md`.
-
-The whisper and Groq integration tests are skipped unless pointed at real files/keys:
+The real whisper and Groq integration tests are skipped unless you provide real files/keys:
 
 ```powershell
 $env:YAPP_WHISPER_CLI = "$HOME\whisper\bin\whisper-cli.exe"
@@ -191,52 +222,48 @@ $env:YAPP_TEST_GROQ_KEY = "gsk_..."   # optional live Groq test
 node --test
 ```
 
-### How it fits together
+### Architecture
 
 ```
-helpers/YappHelper.cs   C# 5 helper (csc.exe): low-level keyboard hook, WinMM waveIn
-                        recorder with level events, SendInput paste/enter/tab, clipboard,
-                        foreground process/title tracking and selection capture
-src/main.js             Electron main: window, tray, settings store, command shortcut, capture pipeline
+helpers/YappHelper.cs   C# 5 helper: global hook, WinMM recording, SendInput paste/enter/tab/undo,
+                        Ctrl+Shift+V terminal paste, acknowledged undo, exact-target focus restore,
+                        queued sound cues, target and clipboard handling, selection capture,
+                        local foreground tracking
+src/main.js             Electron main: window, tray, store, shortcuts, capture pipeline, command
+                        preview, last-rewrite undo, instructions, downloads
+src/config.js           Settings schema, defaults, sanitization, limits
+src/command.js          Saved-instruction label matching and instruction resolution
+src/keys.js             Key-code and accelerator mapping/validation
 src/dictation.js        Talk-key state machine (idle -> starting -> recording/locked -> stopping)
-src/helper.js           Line-protocol client for the helper (spawn, restart with backoff, events)
-src/engine.js           Persistent whisper-server client (warm model, per-request language/prompt)
-src/cloud.js            Optional Groq clients: transcription upload and chat rewrite (errors, timeouts)
-src/apps.js             Built-in app style profiles, override matching and local style resolution (pure)
-src/whisper.js          whisper-cli fallback runner, server JSON parser, noise filtering
-src/hinglish.js         Dependency-free Devanagari -> Latin transliteration
-src/cleanup.js          Pure, rule-based transcript cleanup, backtracking, voice edits, smart lists, styles
-src/audio.js            WAV loudness stats used to skip silent recordings
-src/history.js          History entries (raw/clean/command), search, stats
-src/config.js           Settings schema, limits, sanitizers (styles, app rules, command keys)
-src/keys.js             DOM key code -> Windows virtual key mapping, command accelerator conversion
-src/store.js            Atomic JSON store with debounced save and flush
-src/ipc.js, preload.js  Narrow IPC surface, sender validation, contextBridge API
-src/quick.js            Quick popup state/wording helpers (pure)
-src/overlay-preload.js  Overlay-only bridge: stop, cancel, state, level
-renderer/               index.html, styles.css, app.js (settings, app rules, shortcut capture), overlay files
+src/helper.js           Helper line-protocol client with target/clipboard IDs, focus, acknowledged undo, cues, and restart backoff
+src/cloud.js            Groq transcription, chat rewrite, key test, and Hinglish translation clients
+src/semantic.js         Prompt assembly, at-most-one semantic request planning, suggestions
+src/language.js         Language registry, hints, prompt profiles, Hinglish output planning
+src/offline.js          Explicit whisper.cpp/model download, progress, install, and removal
+src/apps.js             Built-in app style profiles and per-app override matching
+src/target.js           Paste-target identity checks, exact-target refocus, and fresh-foreground fallback
+src/cleanup.js          Rule-based cleanup, backtracking, voice edits, smart lists, styles
+src/audio.js            WAV loudness statistics
+src/history.js          History entries, search, and statistics
+src/store.js            Atomic JSON store with debounced saves and flush
+src/ipc.js              Validated IPC surface and trusted sender checks
+src/preload.js          Narrow contextBridge API
+renderer/               index.html, styles.css, app.js, overlay files
 ```
-
-The helper owns the global keyboard hook and the microphone, so recording starts in milliseconds even after long idle periods (the selected input device is opened ahead of time and the helper is warmed at startup). Main process, helper, and renderer talk only through small line-based or IPC protocols; all validation and cleanup logic is in plain Node modules covered by tests.
 
 ## Limitations
 
-- The default installer and portable builds are unsigned, so Windows SmartScreen shows a warning ("More info" -> "Run anyway"); a trusted signature requires your own code-signing certificate or Azure Trusted Signing account (`docs/SIGNING.md`). The installers are large (about 1 GB each) because both speech models are bundled.
-- Local CPU-only inference: once the engine is warm, a typical sentence takes a couple of seconds depending on the machine. The model loads once at startup; the first dictation after launch can be slower. `ggml-base.en.bin` is lighter; larger models can be used by pointing `YAPP_WHISPER_MODEL` at them.
-- Local Hindi/Hinglish accuracy is limited by the `small` model (tested with Windows Hindi TTS: it mishears words and often drops into Devanagari). Use Groq cloud for accurate Hinglish, or a larger local model.
-- Groq cloud and AI command mode need an internet connection, a Groq account/API key and are subject to Groq's rate limits and terms. Audio is uploaded only while the cloud engine is selected; command mode sends only text (the selection or last transcript plus your spoken instruction).
-- AI command mode requires a Groq key even with local transcription. Selection capture uses `Ctrl+C`, so it can miss when an app blocks copying or the selection matches the clipboard; it then falls back to the last dictation. Rewrites are model-generated, so review the result; the original source text is never modified unless you paste over it.
-- App detection uses only the foreground process name and window title (no browser URLs or page content) and can be ambiguous for generic titles; use app rules to override it. Writing styles, especially Developer code fencing, are local heuristics rather than full parsers.
-- Windows only (the helper uses WinMM and Win32 hooks).
+- Current installers are unsigned, so SmartScreen warns on first run. Signed builds need your own certificate or Azure Trusted Signing credentials (`docs/SIGNING.md`).
+- Groq cloud, AI rewriting, Hinglish-to-English, command mode, and key tests need a key and internet access, and are subject to Groq rate limits and terms. AI rewrites and translations can be imperfect; review them before sending.
+- Optional offline transcription needs explicit downloads and works best with more CPU/RAM. The multilingual `small` model is noticeably less accurate for Hindi/Hinglish than Groq's large model.
+- App style detection uses only the process name and window title and can be ambiguous for generic titles; use app rules to override it.
+- Pasting uses `Ctrl+V`, switching to `Ctrl+Shift+V` for recognized terminals and shells. Terminal detection relies on the foreground process and window title, so unusual terminal hosts may still need a manual paste. Target changes are detected before paste, and Enter is suppressed if the target changed. If Yapp is started from its own window without selecting a destination first, dictation falls back to copy until you bring a destination app to the front before stopping.
+- Command undo relies on the target app's native `Ctrl+Z` and only works while the rewrite is still that app's last undoable edit; some editors group edits or clear undo history. Copy and Discard cannot be undone. Command preview edits are capped at 50,000 characters.
+- Sound cues use Windows console tones from the helper; tone availability follows the Windows sound configuration.
 - Microphone names are truncated at 31 characters by WinMM.
-- Start with Windows is opt-in: it adds a `Yapp` value to the current user's Windows startup (`HKCU\Software\Microsoft\Windows\CurrentVersion\Run`) and launches hidden in the tray; turn it off in Settings -> System or from the tray menu.
-- Pasting sends `Ctrl+V`, which most apps accept; some terminals expect `Ctrl+Shift+V`.
-- The quick popup is deliberately non-activating so pasting keeps its target. Its Stop and Cancel buttons are mouse controls; `Esc` works while the talk-key hook is available. Hiding Yapp for quick dictation needs the tray (or minimizing if the tray is unavailable).
-
-## Third-party components
-
-Yapp downloads and runs Electron, whisper.cpp (with bundled OpenBLAS) and OpenAI Whisper GGML weights. Each keeps its own license; see `THIRD_PARTY_NOTICES.md`. Both optional Groq cloud transcription and AI command mode call Groq's APIs with your own key; Groq's service terms apply to that use.
+- Windows only. The helper relies on WinMM and Win32 hooks.
+- **Start with Windows** is opt-in and adds a per-user startup entry that launches Yapp hidden in the tray.
 
 ## License
 
-MIT - see `LICENSE`.
+MIT - see `LICENSE`. Third-party components and services are described in `THIRD_PARTY_NOTICES.md`; the clean-room review is in `docs/REFERENCE_REVIEW.md`.

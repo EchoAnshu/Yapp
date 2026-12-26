@@ -1,8 +1,8 @@
 {
   "name": "yapp",
   "productName": "Yapp",
-  "version": "0.5.0",
-  "description": "Hold a key, speak, release. Private local voice dictation for Windows.",
+  "version": "0.8.0",
+  "description": "Groq-first voice typing for Windows with an optional offline engine.",
   "main": "src/main.js",
   "author": "anshu",
   "license": "MIT",
@@ -26,7 +26,8 @@
   "build": {
     "appId": "com.yapp.dictation",
     "productName": "Yapp",
-    "compression": "store",
+    "compression": "maximum",
+    "electronLanguages": ["en-US"],
     "copyright": "Copyright (c) 2026 anshu",
     "directories": {
       "output": "dist"
@@ -34,21 +35,14 @@
     "files": [
       "src/**/*",
       "renderer/**/*",
-      "assets/**/*"
+      "assets/**/*",
+      "!**/*.map"
     ],
     "extraResources": [
       {
         "from": "bin",
         "to": "bin",
         "filter": ["yapp-helper.exe"]
-      },
-      {
-        "from": "bin/whisper",
-        "to": "bin/whisper"
-      },
-      {
-        "from": "bin/models",
-        "to": "bin/models"
       },
       {
         "from": "assets",

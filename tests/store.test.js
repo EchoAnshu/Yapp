@@ -17,7 +17,9 @@ test('load returns defaults when the file is missing', () => {
   try {
     const store = new Store(file, 5);
     const data = store.load();
-    assert.deepEqual(data.settings.holdKeys, ['ControlLeft', 'AltLeft']);
+    assert.deepEqual(data.settings.holdKeys, ['F8']);
+    assert.equal(data.settings.engine, 'groq');
+    assert.equal(data.settings.talkMode, 'toggle');
     assert.deepEqual(data.history, []);
     assert.deepEqual(data.dictionary, []);
   } finally {

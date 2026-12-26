@@ -9,18 +9,21 @@ function phaseOverlay(phase, options) {
   if (phase === 'starting') {
     return {
       kind: 'starting',
-      title: command ? 'Starting command…' : 'Opening microphone…',
-      detail: command ? 'Get ready to say what to do with the text.' : 'Getting ready to listen.',
+      title: command ? 'Starting command…' : 'Starting…',
+      detail: command ? 'Get ready to say what to do with the text.' : 'Getting your microphone ready.',
       canCancel: true
     };
   }
   if (phase === 'recording' || phase === 'locked') {
+    let detail;
+    if (command) detail = 'Say what to do with the text.';
+    else if (o.autoStop) detail = 'Speak now — stops after a short pause.';
+    else if (o.hold) detail = 'Release the key when done, or press Stop.';
+    else detail = 'Press ' + (o.stopHint || 'the key again or Stop') + ' to finish.';
     return {
       kind: 'listening',
       title: command ? 'Command' : 'Listening',
-      detail: command
-        ? 'Say what to do with the text, like “make it formal” or “fix grammar.”'
-        : 'Speak now. I’ll stop after a short pause, clean it up, then paste it.',
+      detail,
       canStop: true,
       canCancel: true,
       elapsedMs: Math.max(0, Number(o.elapsedMs) || 0)
@@ -45,8 +48,8 @@ function processingOverlay(cloud, command) {
   }
   return {
     kind: 'processing',
-    title: 'Transcribing & cleaning…',
-    detail: cloud ? 'Sending to Groq, then tidying it up.' : 'Tidying it up on this computer.'
+    title: 'Transcribing…',
+    detail: cloud ? 'Sending to Groq.' : 'Using this computer.'
   };
 }
 
@@ -62,13 +65,26 @@ function errorOverlay(message) {
   return { kind: 'error', title: 'Something went wrong.', detail: text };
 }
 
-function doneOverlay(outcome) {
-  if (outcome === 'pasted') return { kind: 'done', title: 'Pasted', detail: 'Inserted at your cursor.' };
-  if (outcome === 'copied') return { kind: 'done', title: 'Copied', detail: 'Ready to paste anywhere.' };
-  if (outcome === 'failed') {
-    return { kind: 'done', title: 'Cleaned up', detail: 'Paste did not run. The text is in Yapp history.' };
+function doneOverlay(outcome, options) {
+  const o = options || {};
+  let info;
+  if (outcome === 'pasted') info = { kind: 'done', title: 'Pasted', detail: 'Inserted at your cursor.' };
+  else if (outcome === 'copied') info = { kind: 'done', title: 'Copied', detail: 'Ready to paste anywhere.' };
+  else if (outcome === 'target-changed') {
+    info = { kind: 'done', title: 'Copied', detail: 'Target changed — paste it yourself when ready.' };
+  } else if (outcome === 'no-target') {
+    info = { kind: 'done', title: 'Copied', detail: 'No target app found — paste it yourself when ready.' };
+  } else if (outcome === 'failed') {
+    info = { kind: 'done', title: 'Cleaned up', detail: 'Paste did not run. The text is in Yapp history.' };
+  } else if (outcome === 'preview') {
+    info = { kind: 'done', title: 'Rewrite ready', detail: 'Review it in Yapp.' };
+  } else if (outcome === 'undone') {
+    info = { kind: 'done', title: 'Undone', detail: 'Removed the last rewrite.' };
+  } else {
+    info = { kind: 'done', title: 'Enter pressed', detail: 'Sent to your active app.' };
   }
-  return { kind: 'done', title: 'Enter pressed', detail: 'Sent to your active app.' };
+  if (o.canUndo && outcome === 'pasted') info.canUndo = true;
+  return info;
 }
 
 module.exports = {

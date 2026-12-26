@@ -10,6 +10,7 @@ const {
   codesToVks,
   validateCommandKeys,
   codesToAccelerator,
+  holdKeyWarnings,
   MAX_HOLD_KEYS
 } = require('../src/keys');
 
@@ -74,6 +75,17 @@ test('validateCommandKeys requires a modifier plus one supported key', () => {
   assert.deepEqual(validateCommandKeys(['ControlLeft', 'KeyA', 'KeyB']), []);
   assert.deepEqual(validateCommandKeys(['ControlLeft', 'Comma']), []);
   assert.deepEqual(validateCommandKeys(null), []);
+});
+
+test('hold-key warnings flag typing keys but not F-keys or modifiers only', () => {
+  assert.equal(holdKeyWarnings(['F8']).length, 0);
+  assert.equal(holdKeyWarnings(['ControlLeft', 'ShiftLeft']).length, 0);
+  assert.equal(holdKeyWarnings(['Escape']).length, 0);
+  assert.match(holdKeyWarnings(['Digit7'])[0], /7 can intercept ordinary typing/);
+  assert.match(holdKeyWarnings(['Numpad3'])[0], /Num 3 can intercept ordinary typing/);
+  assert.match(holdKeyWarnings(['KeyQ'])[0], /single letter key/);
+  assert.equal(holdKeyWarnings(['ControlLeft', 'KeyQ']).some((line) => /intercept/.test(line)), true);
+  assert.equal(holdKeyWarnings(null).length, 0);
 });
 
 test('codesToAccelerator builds canonical Electron accelerators', () => {

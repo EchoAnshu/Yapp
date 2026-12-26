@@ -12,10 +12,10 @@ RFC 3161 timestamp):
 
 - `dist\win-unpacked\Yapp.exe`
 - `dist\win-unpacked\resources\bin\yapp-helper.exe`
-- `dist\win-unpacked\resources\bin\whisper\whisper-cli.exe`
-- `dist\win-unpacked\resources\bin\whisper\whisper-server.exe`
 - `dist\Yapp-Setup-<version>.exe` (and the uninstaller inside it)
 - `dist\Yapp-<version>-portable.exe`
+
+Optional whisper.cpp runtimes and models are downloaded after install and are not part of the signed package.
 
 The signed builds fail instead of silently producing an unsigned build
 (`forceCodeSigning: true` in `electron-builder.signed.js` and
@@ -115,7 +115,7 @@ Optional: `AZURE_SIGNING_TIMESTAMP_URL` (default
 npm run verify:sign
 ```
 
-The script checks the four executables in `win-unpacked` plus every
+The script checks `Yapp.exe` and `yapp-helper.exe` in `win-unpacked` plus every
 `Yapp-*.exe` artifact in `dist` (remove stale artifacts with `Remove-Item
 dist -Recurse -Force` before a build so old files are not checked). It prints
 the signature status and signer subject for each file, and exits non-zero if
@@ -154,8 +154,8 @@ above); do not distribute the self-signed output.
 - Never commit a PFX, its password, a client secret, or any file in `dist`
   (all `*.pfx`, `*.p12` and `*.pvk` files are gitignored).
 - In CI, store `CSC_LINK`/`CSC_KEY_PASSWORD` or the `AZURE_*` values as secret
-  variables; a typical signed job runs `npm ci`, restores `bin\` (helper,
-  whisper, models), runs `npm run dist:signed` or `npm run dist:azure`, then
+  variables; a typical signed job runs `npm ci`, rebuilds `bin\yapp-helper.exe`,
+  runs `npm run dist:signed` or `npm run dist:azure`, then
   `npm run verify:sign`.
 - Keep the timestamp server reachable from the build machine so signatures
   stay valid after the certificate expires.

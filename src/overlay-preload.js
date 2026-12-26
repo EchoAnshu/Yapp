@@ -12,6 +12,7 @@ function subscribe(channel, callback) {
 contextBridge.exposeInMainWorld('yappOverlay', {
   stop: () => ipcRenderer.send('overlay:stop'),
   cancel: () => ipcRenderer.send('overlay:cancel'),
+  undo: () => ipcRenderer.send('overlay:undo'),
   onState: (callback) => subscribe('overlay:state', callback),
   onLevel: (callback) => subscribe('overlay:level', callback)
 });

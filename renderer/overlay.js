@@ -5,31 +5,19 @@ const card = document.getElementById('card');
 const titleNode = document.getElementById('title');
 const detailNode = document.getElementById('detail');
 const timerNode = document.getElementById('timer');
+const undoButton = document.getElementById('undo');
 const stopButton = document.getElementById('stop');
 const cancelButton = document.getElementById('cancel');
 const bars = Array.from(document.querySelectorAll('.bars i'));
-const LEVEL_CLASSES = ['lvl-0', 'lvl-1', 'lvl-2', 'lvl-3', 'lvl-4'];
 
 let ticker = 0;
 let startedAt = 0;
 let levels = [0, 0, 0, 0];
 
-function levelClass(value) {
-  const v = Math.max(0, Math.min(1, Number(value) || 0));
-  if (v >= 0.72) return LEVEL_CLASSES[4];
-  if (v >= 0.48) return LEVEL_CLASSES[3];
-  if (v >= 0.24) return LEVEL_CLASSES[2];
-  if (v >= 0.08) return LEVEL_CLASSES[1];
-  return LEVEL_CLASSES[0];
-}
-
 function applyLevels() {
   bars.forEach((bar, index) => {
-    const value = levels[index] || 0;
-    for (const name of LEVEL_CLASSES) {
-      if (name !== levelClass(value)) bar.classList.remove(name);
-    }
-    bar.classList.add(levelClass(value));
+    const value = Math.max(0, Math.min(1, Number(levels[index]) || 0));
+    bar.style.transform = 'scaleY(' + Math.max(0.2, value).toFixed(3) + ')';
   });
 }
 
@@ -65,8 +53,10 @@ function render(info) {
   card.dataset.kind = kind;
   titleNode.textContent = data.title ? String(data.title) : '';
   detailNode.textContent = data.detail ? String(data.detail) : '';
+  undoButton.hidden = !data.canUndo;
   stopButton.hidden = !data.canStop;
   cancelButton.hidden = !data.canCancel;
+  undoButton.disabled = false;
   stopButton.disabled = false;
   cancelButton.disabled = false;
   document.title = titleNode.textContent || 'Yapp';
@@ -93,14 +83,31 @@ function onLevel(value) {
   timerNode.textContent = formatTime(Date.now() - startedAt);
 }
 
-stopButton.addEventListener('click', () => {
+function requestStop() {
+  if (stopButton.hidden || stopButton.disabled) return;
   stopButton.disabled = true;
   api.stop();
-});
+}
 
-cancelButton.addEventListener('click', () => {
+function requestCancel() {
+  if (cancelButton.hidden || cancelButton.disabled) return false;
   cancelButton.disabled = true;
   api.cancel();
+  return true;
+}
+
+undoButton.addEventListener('click', () => {
+  if (undoButton.hidden || undoButton.disabled) return;
+  undoButton.disabled = true;
+  api.undo();
+});
+
+stopButton.addEventListener('click', requestStop);
+cancelButton.addEventListener('click', requestCancel);
+
+document.addEventListener('keydown', (event) => {
+  if (event.key !== 'Escape' || event.repeat) return;
+  if (requestCancel()) event.preventDefault();
 });
 
 api.onState(render);

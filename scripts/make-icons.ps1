@@ -23,31 +23,35 @@ function New-YappIcon {
     $bmp = New-Object System.Drawing.Bitmap($Size, $Size, [System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
     $g = [System.Drawing.Graphics]::FromImage($bmp)
     $g.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::AntiAlias
-    $g.TextRenderingHint = [System.Drawing.Text.TextRenderingHint]::AntiAliasGridFit
+    $g.PixelOffsetMode = [System.Drawing.Drawing2D.PixelOffsetMode]::HighQuality
     $g.Clear([System.Drawing.Color]::Transparent)
 
     $pad = [single]($Size * 0.06)
     $rect = New-Object System.Drawing.RectangleF($pad, $pad, ([single]($Size) - 2 * $pad), ([single]($Size) - 2 * $pad))
     $path = New-RoundedRectPath -Rect $rect -Radius ([single]($Size * 0.24))
 
-    $ink = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(255, 36, 30, 23))
-    $g.FillPath($ink, $path)
+    $bg = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(255, 20, 20, 20))
+    $g.FillPath($bg, $path)
 
-    $dotSize = [single]($Size * 0.15)
-    $accent = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(255, 255, 122, 69))
-    $g.FillEllipse($accent, [single]($Size * 0.61), [single]($Size * 0.2), $dotSize, $dotSize)
+    $strokeWidth = [single]($Size * $(if ($Size -le 48) { 0.145 } else { 0.125 }))
+    $fg = [System.Drawing.Color]::FromArgb(255, 250, 250, 250)
+    $pen = New-Object System.Drawing.Pen($fg, $strokeWidth)
+    $pen.StartCap = [System.Drawing.Drawing2D.LineCap]::Round
+    $pen.EndCap = [System.Drawing.Drawing2D.LineCap]::Round
+    $pen.LineJoin = [System.Drawing.Drawing2D.LineJoin]::Round
 
-    $font = New-Object System.Drawing.Font('Georgia', [single]($Size * 0.56), [System.Drawing.FontStyle]::Bold, [System.Drawing.GraphicsUnit]::Pixel)
-    $fmt = New-Object System.Drawing.StringFormat
-    $fmt.Alignment = [System.Drawing.StringAlignment]::Center
-    $fmt.LineAlignment = [System.Drawing.StringAlignment]::Center
-    $cream = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(255, 250, 245, 234))
-    $textRect = New-Object System.Drawing.RectangleF([single]0, [single]($Size * 0.05), [single]$Size, [single]$Size)
-    $g.DrawString('Y', $font, $cream, $textRect, $fmt)
+    # Minimalist geometric lowercase "y": continuous right arm + descender, left arm joins smoothly.
+    $pTopLeft = New-Object System.Drawing.PointF([single]($Size * 0.30), [single]($Size * 0.27))
+    $pJoin = New-Object System.Drawing.PointF([single]($Size * 0.50), [single]($Size * 0.58))
+    $pTopRight = New-Object System.Drawing.PointF([single]($Size * 0.70), [single]($Size * 0.27))
+    $pTail = New-Object System.Drawing.PointF([single]($Size * 0.38), [single]($Size * 0.77))
+
+    $g.DrawLine($pen, $pTopRight, $pTail)
+    $g.DrawLine($pen, $pTopLeft, $pJoin)
 
     $bmp.Save($File, [System.Drawing.Imaging.ImageFormat]::Png)
 
-    $g.Dispose(); $bmp.Dispose(); $path.Dispose(); $ink.Dispose(); $accent.Dispose(); $cream.Dispose(); $font.Dispose(); $fmt.Dispose()
+    $g.Dispose(); $bmp.Dispose(); $path.Dispose(); $bg.Dispose(); $pen.Dispose()
 }
 
 New-YappIcon -Size 256 -File (Join-Path $outDir 'icon.png')
