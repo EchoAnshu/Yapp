@@ -8,3 +8,7 @@ Thumbs.db
 *.pfx
 *.p12
 *.pvk
+.env
+.env.*
+!.env.example
+.npmrc
