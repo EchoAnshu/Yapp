@@ -41,6 +41,7 @@ contextBridge.exposeInMainWorld('yapp', {
   openGroqConsole: invoke('app:open-groq'),
   openDataFolder: invoke('app:open-data-folder'),
   openRepo: invoke('app:open-repo'),
+  openCoffee: invoke('app:open-coffee'),
   offlineStatus: invoke('offline:status'),
   offlineInstallEngine: invoke('offline:install-engine'),
   offlineInstallModel: invoke('offline:install-model'),

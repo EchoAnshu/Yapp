@@ -11,7 +11,8 @@ test('built-in profiles map common apps from process names', () => {
   assert.equal(detectAppStyle({ exe: 'Discord.exe', name: 'Discord', title: 'general' }), 'chat');
   assert.equal(detectAppStyle({ exe: 'Code.exe', name: 'Code', title: 'main.js - Yapp - Visual Studio Code' }), 'developer');
   assert.equal(detectAppStyle({ exe: 'Cursor.exe', name: 'Cursor', title: 'settings.js' }), 'developer');
-  assert.equal(detectAppStyle({ exe: 'Notepad.exe', name: 'Notepad', title: 'notes.txt - Notepad' }), 'notes');
+  assert.equal(detectAppStyle({ exe: 'Notepad.exe', name: 'Notepad', title: 'notes.txt - Notepad' }), 'clean');
+  assert.equal(detectAppStyle({ exe: 'wordpad.exe', name: 'WordPad', title: 'Draft - WordPad' }), 'clean');
   assert.equal(detectAppStyle({ exe: 'Obsidian.exe', name: 'Obsidian', title: 'Daily' }), 'notes');
 });
 

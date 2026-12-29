@@ -173,7 +173,7 @@ test('prompt separates dictated content, style instructions, snippets and dictio
   assert.equal(prompt.user, '<transcript>\n' + input + '\n</transcript>');
 });
 
-test('app-aware policy keeps Hinglish in chats and translates for email, Notion and AI prompts', () => {
+test('app-aware policy keeps Hinglish in chats and Notion notes while translating for Gmail', () => {
   const settings = sanitizeSettings({ language: 'hinglish' });
   const build = (info) => {
     const context = resolveAppPolicy(settings, info);
@@ -211,13 +211,16 @@ test('app-aware policy keeps Hinglish in chats and translates for email, Notion 
   assert.doesNotMatch(emailPrompt.system, /Correct the Roman Hinglish transcript/);
 
   const notion = build({ exe: 'chrome.exe', name: 'chrome', title: 'Project notes - Notion' });
-  assert.equal(notion.output, 'convert');
-  assert.equal(notion.plan.translate, true);
+  assert.equal(notion.output, 'correct');
+  assert.equal(notion.plan.translate, false);
+  assert.equal(notion.plan.correctHinglish, true);
   assert.equal(notion.plan.profile, 'notion');
   assert.equal(notion.plan.applyStyle, true);
   const notesPrompt = buildSemanticPrompt(notion.plan, 'Meeting notes', { suggestCorrections: false });
-  assert.match(notesPrompt.system, /Translate the Hindi\/Hinglish transcript/);
+  assert.match(notesPrompt.system, /Correct the Roman Hinglish transcript/);
   assert.match(notesPrompt.system, /tidy notes for Notion/);
+  assert.match(notesPrompt.system, /Keep the final result in Roman Hinglish/);
+  assert.doesNotMatch(notesPrompt.system, /Translate the Hindi\/Hinglish/);
 
   const unknown = build({ exe: 'explorer.exe', name: 'explorer', title: 'Downloads' });
   assert.equal(unknown.output, 'correct');
@@ -276,6 +279,38 @@ test('a preserve override applies email style without translating the source lan
   assert.match(prompt.system, /suitable for Gmail/);
   assert.match(prompt.system, /Keep the speaker's original language and script; do not translate/);
   assert.doesNotMatch(prompt.system, /Translate the Hindi\/Hinglish/);
+});
+
+test('plain text keeps Hinglish natural while Gmail still converts it to English', () => {
+  const settings = sanitizeSettings({ language: 'hinglish', outputLanguage: 'auto' });
+  const notepad = resolveAppPolicy(settings, { exe: 'Notepad.exe', name: 'Notepad', title: 'notes.txt - Notepad' });
+  assert.equal(notepad.profile, 'text');
+  assert.equal(notepad.writingStyle, 'natural');
+  assert.equal(notepad.outputLanguage, 'preserve');
+  const notepadOutput = hinglishOutputPlan(settings, true, { outputLanguage: notepad.outputLanguage });
+  assert.equal(notepadOutput, 'correct');
+  const notepadPlan = planSemantic({
+    settings,
+    context: notepad,
+    hinglishActive: notepadOutput === 'convert',
+    hinglishCorrect: notepadOutput === 'correct'
+  });
+  assert.equal(notepadPlan.translate, false);
+  assert.equal(notepadPlan.applyStyle, false);
+  assert.equal(notepadPlan.profile, 'clean');
+
+  const gmail = resolveAppPolicy(settings, { exe: 'chrome.exe', name: 'chrome', title: 'Inbox - Gmail' });
+  assert.equal(gmail.outputLanguage, 'english');
+  const gmailOutput = hinglishOutputPlan(settings, true, { outputLanguage: gmail.outputLanguage });
+  assert.equal(gmailOutput, 'convert');
+  const gmailPlan = planSemantic({
+    settings,
+    context: gmail,
+    hinglishActive: gmailOutput === 'convert',
+    hinglishCorrect: gmailOutput === 'correct'
+  });
+  assert.equal(gmailPlan.translate, true);
+  assert.equal(gmailPlan.applyStyle, true);
 });
 
 test('Hinglish plus a writing profile combines tasks in one prompt', () => {

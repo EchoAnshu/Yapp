@@ -112,6 +112,25 @@ test('0.8 command, undo, instructions and key-test routes are trusted and routed
   assert.throws(() => ipc.invoke('groq:test-key', fileEvent(path.resolve('renderer/other.html')), {}), /Untrusted sender/);
 });
 
+test('coffee link is routed to the main process API', async () => {
+  const ipc = fakeIpcMain();
+  const mainFile = path.resolve('renderer/index.html');
+  const calls = [];
+  registerIpc(ipc, {
+    getState: () => ({}),
+    ready: () => {},
+    openCoffee: () => { calls.push('coffee'); return true; }
+  }, mainFile);
+
+  const result = await ipc.invoke('app:open-coffee', fileEvent(mainFile));
+  assert.equal(result, true);
+  assert.deepEqual(calls, ['coffee']);
+  assert.throws(
+    () => ipc.invoke('app:open-coffee', fileEvent(path.resolve('renderer/other.html'))),
+    /Untrusted sender/
+  );
+});
+
 test('overlay IPC is not registered without an overlay file', () => {
   const ipc = fakeIpcMain();
   registerIpc(ipc, { getState: () => ({}), ready: () => {} }, path.resolve('renderer/index.html'));

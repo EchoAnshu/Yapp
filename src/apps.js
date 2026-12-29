@@ -123,6 +123,13 @@ const APP_CONTEXT_RULES = [
     browserTitles: [/\bvscode\.dev\b/i, /\bgithub\.dev\b/i, /\bcodespaces\b/i, /\bstackblitz\b/i]
   },
   {
+    profile: 'text',
+    style: 'clean',
+    label: 'Plain text',
+    processes: ['notepad', 'wordpad'],
+    titles: [/\bnotepad\b/i, /\bwordpad\b/i]
+  },
+  {
     profile: 'email',
     style: 'email',
     label: 'Email',
@@ -140,8 +147,8 @@ const APP_CONTEXT_RULES = [
     profile: 'notes',
     style: 'notes',
     label: 'Notes',
-    processes: ['notepad', 'wordpad', 'logseq', 'onenote', 'joplin', 'evernote', 'keep', 'bear', 'craft', 'roam', 'typora', 'simplenote', 'xmind', 'sticky notes'],
-    titles: [/notepad/i, /logseq/i, /onenote/i, /\bnotes?\b/i]
+    processes: ['logseq', 'onenote', 'joplin', 'evernote', 'keep', 'bear', 'craft', 'roam', 'typora', 'simplenote', 'xmind', 'sticky notes'],
+    titles: [/logseq/i, /onenote/i, /\bnotes?\b/i]
   }
 ];
 
@@ -217,14 +224,14 @@ const STYLE_AUTO_POLICY = {
   clean: { outputLanguage: 'preserve', writingStyle: 'natural' },
   email: { outputLanguage: 'english', writingStyle: 'professional' },
   chat: { outputLanguage: 'preserve', writingStyle: 'casual' },
-  notes: { outputLanguage: 'english', writingStyle: 'notes' },
+  notes: { outputLanguage: 'preserve', writingStyle: 'notes' },
   prompt: { outputLanguage: 'english', writingStyle: 'prompt' },
   developer: { outputLanguage: 'preserve', writingStyle: 'developer' },
   raw: { outputLanguage: 'preserve', writingStyle: 'raw' }
 };
 
 const PROFILE_AUTO_POLICY = {
-  notion: { outputLanguage: 'english', writingStyle: 'notes' },
+  notion: { outputLanguage: 'preserve', writingStyle: 'notes' },
   gmail: { outputLanguage: 'english', writingStyle: 'professional' },
   outlook: { outputLanguage: 'english', writingStyle: 'professional' },
   email: { outputLanguage: 'english', writingStyle: 'professional' },

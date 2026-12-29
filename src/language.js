@@ -4,7 +4,7 @@ const HINGLISH_PROMPT =
   'Transcribe Hindi and English exactly as spoken. Write Hindi words in natural Roman letters, the way people type Hinglish, but keep English words and loanwords in standard English spelling rather than phonetic transliteration. Do not translate. Preserve Indian names, technical terms, and symbols. Example: haan bhai, kal meeting hai. Main theek hoon, aaj meeting nahi hai, kal karte hain.';
 
 const OUTPUT_LANGUAGE_OPTIONS = [
-  { code: 'auto', label: 'Auto', hint: 'Follow the app: keep spoken Hinglish in chat, and use English for email, notes, and AI prompts.' },
+  { code: 'auto', label: 'Auto', hint: 'Follow the app: keep your spoken language in general text, notes, and chat, and use English for email and AI prompts.' },
   { code: 'preserve', label: 'Preserve spoken', hint: 'Keep what you spoke. Roman Hinglish keeps Hindi words and fixes English spellings with Groq.' },
   { code: 'hinglish', label: 'Roman Hinglish', hint: 'Keep Hindi and English in natural Roman Hinglish, fixing English spellings with Groq.' },
   { code: 'english', label: 'English', hint: 'Translate Hinglish or Hindi into natural English with Groq.' }

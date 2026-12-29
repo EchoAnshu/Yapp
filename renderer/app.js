@@ -1352,6 +1352,7 @@ const ACTIONS = {
   'open-groq': () => api.openGroqConsole(),
   'open-data': () => api.openDataFolder(),
   'open-repo': () => api.openRepo(),
+  'open-coffee': () => api.openCoffee(),
   'offline-open': () => api.offlineOpenFolder(),
   'offline-engine': async () => {
     const result = await api.offlineInstallEngine();

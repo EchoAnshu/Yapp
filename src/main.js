@@ -16,7 +16,7 @@ const { transcribe } = require('./whisper');
 const { EngineServer } = require('./engine');
 const { transcribeGroq, rewriteGroq, writeGroq, testGroqKey: testGroqKeyRequest, cleanKey, GROQ_CONSOLE_URL } = require('./cloud');
 const { resolveAppPolicy, describeApp, pasteShortcutFor } = require('./apps');
-const { resolveCommandInstruction } = require('./command');
+const { resolveCommandInstruction, parseVoiceCommand } = require('./command');
 const { sameTarget, hasWindowIdentity, legacyForegroundTarget, resolvePasteTarget } = require('./target');
 const { planSemantic, buildSemanticPrompt, parseSemanticResponse } = require('./semantic');
 const { OfflineManager } = require('./offline');
@@ -40,12 +40,16 @@ const OVERLAY_UNDO_MS = 5000;
 const OVERLAY_ERROR_MS = 3400;
 const UNDO_WINDOW_MS = 20000;
 const MAX_PREVIEW_CHARS = 50000;
+const MAX_VOICE_SOURCE = 12000;
+const RECENT_DICTATION_LIMIT = 12;
+const RECENT_DICTATION_MS = 15 * 60 * 1000;
 const OVERLAY_CANCELED_MS = 700;
 const PASTE_FOCUS_MS = 260;
 const AUTO_STOP_SILENCE_MS = 1800;
 const AUTO_STOP_MIN_SPEECH_MS = 500;
 const AUTO_STOP_VOICE_LEVEL = 0.018;
 const REPO_URL = 'https://github.com/EchoAnshu/Yapp';
+const COFFEE_URL = 'https://buymeacoffee.com/semicolonerror';
 const SMOKE = process.argv.includes('--smoke');
 const AUTO_START_ARG = '--autostart';
 const START_HIDDEN = process.argv.includes(AUTO_START_ARG);
@@ -121,6 +125,7 @@ function run() {
     phase: 'idle',
     locked: false,
     last: null,
+    recentDictations: [],
     capturingKeys: false,
     speechHeardAt: 0,
     silenceSince: 0,
@@ -604,6 +609,13 @@ function run() {
   }
 
   function showCommandPreview(info) {
+    const replace = info.replace && (info.replace.kind === 'selected' || info.replace.kind === 'recent')
+      ? {
+          kind: info.replace.kind,
+          selected: !!info.replace.selected,
+          entryId: String(info.replace.entryId || '')
+        }
+      : null;
     const p = {
       id: crypto.randomBytes(4).toString('hex'),
       at: Date.now(),
@@ -617,6 +629,7 @@ function run() {
       selected: !!info.selected,
       app: info.app || null,
       target: info.target || null,
+      replace,
       busy: false
     };
     state.commandPreview = p;
@@ -644,18 +657,70 @@ function run() {
     if (had) broadcastUndo();
   }
 
-  function setUndoState(target, text) {
+  function setUndoState(target, text, restore) {
     if (!target) return;
     if (undoTimer) clearTimeout(undoTimer);
     const id = crypto.randomBytes(4).toString('hex');
     const now = Date.now();
-    state.lastRewrite = { id, at: now, expiresAt: now + UNDO_WINDOW_MS, target, text: String(text || '') };
+    const restoreSource = restore && restore.source ? normalizeVoiceSource(restore.source) : '';
+    const restoreInfo = restoreSource
+      ? {
+          kind: restore.kind === 'recent' ? 'recent' : 'selected',
+          source: restoreSource,
+          recentEntryId: restore.recentEntryId || ''
+        }
+      : null;
+    state.lastRewrite = {
+      id,
+      at: now,
+      expiresAt: now + UNDO_WINDOW_MS,
+      target,
+      text: String(text || ''),
+      restore: restoreInfo
+    };
     undoTimer = setTimeout(() => {
       undoTimer = null;
       if (state.lastRewrite && state.lastRewrite.id === id) clearUndo();
     }, UNDO_WINDOW_MS + 100);
     if (undoTimer.unref) undoTimer.unref();
     broadcastUndo();
+  }
+
+  function normalizeVoiceSource(value) {
+    return String(value == null ? '' : value).replace(/\r/g, '').trim().slice(0, MAX_VOICE_SOURCE);
+  }
+
+  function pruneRecentDictations(now) {
+    const at = now == null ? Date.now() : now;
+    state.recentDictations = state.recentDictations.filter((item) => at - item.at <= RECENT_DICTATION_MS);
+  }
+
+  function rememberRecentDictation(entry, target, text) {
+    if (!entry || !entry.id || !hasWindowIdentity(target)) return;
+    const now = Date.now();
+    pruneRecentDictations(now);
+    state.recentDictations = state.recentDictations.filter((item) => item.id !== entry.id);
+    state.recentDictations.unshift({
+      id: entry.id,
+      entry,
+      text: normalizeVoiceSource(text == null ? entry.out : text),
+      target: Object.assign({}, target),
+      at: now
+    });
+    if (state.recentDictations.length > RECENT_DICTATION_LIMIT) {
+      state.recentDictations.length = RECENT_DICTATION_LIMIT;
+    }
+  }
+
+  function latestRecentDictation(target, now) {
+    if (!target) return null;
+    pruneRecentDictations(now);
+    return state.recentDictations.find((item) => sameTarget(item.target, target)) || null;
+  }
+
+  function forgetRecentDictation(entryId) {
+    if (!entryId) return;
+    state.recentDictations = state.recentDictations.filter((item) => item.id !== entryId);
   }
 
   function recordResult(info) {
@@ -672,6 +737,7 @@ function run() {
     store.data.history = addEntry(store.data.history, entry);
     commit();
     state.last = { entry, autoPasted: !!info.autoPasted, at: entry.t };
+    if (info.autoPasted && info.target) rememberRecentDictation(entry, info.target, entry.out);
     broadcast('dictation:result', state.last);
     pushData();
     return entry;
@@ -806,6 +872,47 @@ function run() {
       timer = setTimeout(() => finish(''), timeoutMs || 1800);
       if (!helper.copySelection()) finish('');
     });
+  }
+
+  async function resolveVoiceCommandSource(target) {
+    const checked = await resolvePasteTarget(helper, target, waitForTarget, 700);
+    const sourceTarget = checked.target || target;
+    const targetVerified = !!(checked.ok && hasWindowIdentity(sourceTarget));
+    if (targetVerified) {
+      let selected = '';
+      try {
+        selected = normalizeVoiceSource(await helperSelection(1200));
+      } catch {
+        selected = '';
+      }
+      if (selected) {
+        return {
+          source: selected,
+          selected: true,
+          target: sourceTarget,
+          targetVerified: true,
+          replace: { kind: 'selected', selected: true, entryId: '' }
+        };
+      }
+    }
+    const recent = latestRecentDictation(sourceTarget || target);
+    if (recent && recent.text) {
+      return {
+        source: recent.text,
+        selected: false,
+        target: sourceTarget || target,
+        targetVerified,
+        replace: { kind: 'recent', selected: false, entryId: recent.id }
+      };
+    }
+    return {
+      source: '',
+      selected: false,
+      target: sourceTarget || target,
+      targetVerified,
+      replace: null,
+      error: 'Nothing to rewrite. Select some text or dictate something first.'
+    };
   }
 
   async function waitForTarget(expected, timeoutMs) {
@@ -958,7 +1065,7 @@ function run() {
     }
     const secs = wav.secs;
     const command = !!(session.command || (q && q.mode === 'command'));
-    const target = session.target || (q && q.target) || null;
+    let target = session.target || (q && q.target) || null;
     const appInfo = (q && q.command && q.command.app) || target || legacyForegroundTarget(helper) || null;
 
     state.pipeline += 1;
@@ -1018,10 +1125,16 @@ function run() {
         raw = toLatin(raw);
       }
       const rawTranscript = raw;
+      const voiceCommand = command ? null : parseVoiceCommand(raw, store.data.instructions);
 
       let text = '';
       let enter = false;
       let mode = 'clean';
+      let voiceCommandActive = false;
+      let voiceSource = '';
+      let voiceInstruction = '';
+      let voiceLabel = '';
+      let voiceReplace = null;
       if (command) {
         const source = q && q.command ? String(q.command.source || '').trim() : '';
         if (!source) throw new Error('Nothing to rewrite. Select some text or dictate something first.');
@@ -1049,6 +1162,65 @@ function run() {
             selected: !!(q && q.command && q.command.selected),
             app: appInfo,
             target
+          });
+          finishQuick(q, doneOverlay('preview'), 1200);
+          showWindow();
+          return;
+        }
+      } else if (voiceCommand) {
+        if (voiceCommand.external) {
+          throw new Error(voiceCommand.external.message);
+        }
+        if (!store.data.cloudKey) throw new Error('Add your Groq API key in Settings to use command mode.');
+        const picked = await resolveVoiceCommandSource(target);
+        if (!picked.source) {
+          throw new Error(picked.error || 'Nothing to rewrite. Select some text or dictate something first.');
+        }
+        target = picked.target || target;
+        voiceSource = picked.source;
+        voiceInstruction = voiceCommand.instruction;
+        voiceLabel = voiceCommand.label || '';
+        voiceReplace = picked.replace;
+        voiceCommandActive = true;
+        text = await rewriteGroq({
+          apiKey: await cloudKey(),
+          source: voiceSource,
+          instruction: voiceInstruction
+        });
+        mode = 'command';
+        let previewOnly = !!settings.commandPreview || !picked.targetVerified;
+        if (!previewOnly && settings.autoPaste) {
+          const recheck = await resolvePasteTarget(helper, target, waitForTarget, 700);
+          if (!recheck.ok || !hasWindowIdentity(recheck.target)) {
+            previewOnly = true;
+          } else {
+            target = recheck.target;
+            if (voiceReplace && voiceReplace.kind === 'selected') {
+              let selectedNow = '';
+              try {
+                selectedNow = normalizeVoiceSource(await helperSelection(1200));
+              } catch {
+                selectedNow = '';
+              }
+              if (!selectedNow || selectedNow !== voiceSource) {
+                throw new Error('The selected text changed. Nothing was pasted.');
+              }
+            }
+          }
+        }
+        if (previewOnly) {
+          showCommandPreview({
+            text,
+            raw: String(raw).trim(),
+            rawTranscript,
+            secs,
+            source: voiceSource,
+            instruction: voiceInstruction,
+            label: voiceLabel,
+            selected: !!picked.selected,
+            app: appInfo || target,
+            target,
+            replace: voiceReplace
           });
           finishQuick(q, doneOverlay('preview'), 1200);
           showWindow();
@@ -1133,25 +1305,69 @@ function run() {
         targetOk = resolved.ok;
         targetChanged = resolved.changed;
       }
+      if (voiceCommandActive && shouldPaste && text && !targetOk) {
+        showCommandPreview({
+          text,
+          raw: String(raw).trim(),
+          rawTranscript,
+          secs,
+          source: voiceSource,
+          instruction: voiceInstruction,
+          label: voiceLabel,
+          selected: !!(voiceReplace && voiceReplace.kind === 'selected'),
+          app: appInfo || pasteTarget || target,
+          target: pasteTarget || target,
+          replace: voiceReplace
+        });
+        finishQuick(q, doneOverlay('preview'), 1200);
+        showWindow();
+        return;
+      }
 
       let copied = false;
       let pasted = false;
       let pasteError = '';
+      let undidPrevious = false;
+      let restoredSource = false;
+      let sourceCopied = false;
       if (text) {
         if (shouldPaste && targetOk) {
           try {
+            if (voiceCommandActive && voiceReplace && voiceReplace.kind === 'recent') {
+              const latest = latestRecentDictation(pasteTarget);
+              if (!latest || latest.id !== voiceReplace.entryId) {
+                throw new Error('A newer dictation is now the most recent. Nothing was pasted.');
+              }
+              const undone = await helper.undoAndWait(800);
+              if (!undone) throw new Error('Could not replace the previous dictation. Nothing was pasted.');
+              undidPrevious = true;
+            }
             await helper.pasteAndWait(text, 4000, {
               ctrlShiftV: pasteShortcutFor(pasteTarget || appInfo) === 'ctrl-shift-v'
             });
             pasted = true;
           } catch (err) {
             pasteError = err && err.message ? err.message : String(err);
+            if (undidPrevious) {
+              try {
+                const retry = await resolvePasteTarget(helper, pasteTarget, waitForTarget, 600);
+                if (retry.ok) {
+                  await helper.pasteAndWait(normalizeVoiceSource(voiceSource), 4000, {
+                    ctrlShiftV: pasteShortcutFor(pasteTarget || appInfo) === 'ctrl-shift-v'
+                  });
+                  restoredSource = true;
+                }
+              } catch {
+                restoredSource = false;
+              }
+            }
           }
         }
-        if (!pasted) {
+        if (!pasted && !restoredSource) {
           try {
-            await helper.copyAndWait(text);
-            copied = true;
+            await helper.copyAndWait(undidPrevious ? normalizeVoiceSource(voiceSource) : text);
+            if (undidPrevious) sourceCopied = true;
+            else copied = true;
           } catch (err) {
             if (!pasteError) pasteError = err && err.message ? err.message : String(err);
           }
@@ -1171,12 +1387,25 @@ function run() {
           : 'No target app was in front. Enter was not pressed.';
         if (text && !copied && pasteError) notice += ' ' + pasteError;
       } else if (pasteError) {
-        notice = (pasted ? '' : (copied ? 'Paste failed. Text is on the clipboard. ' : 'Paste failed. ')) + pasteError;
+        if (restoredSource) notice = 'Paste failed; the original dictation was restored. ' + pasteError;
+        else if (sourceCopied) notice = 'Paste failed; the original dictation is on the clipboard. ' + pasteError;
+        else notice = (pasted ? '' : (copied ? 'Paste failed. Text is on the clipboard. ' : 'Paste failed. ')) + pasteError;
       }
 
-      recordResult({ rawTranscript, text, secs, mode, autoPasted: pasted });
-      const undoAvailable = !!(command && pasted);
-      if (undoAvailable) setUndoState(pasteTarget, text);
+      if (pasted && voiceCommandActive && voiceReplace && voiceReplace.kind === 'recent') {
+        forgetRecentDictation(voiceReplace.entryId);
+      }
+      recordResult({ rawTranscript, text, secs, mode, autoPasted: pasted, target: pasted ? pasteTarget : null });
+      const undoAvailable = !!((command || voiceCommandActive) && pasted);
+      const undoRestore =
+        pasted && voiceCommandActive && voiceReplace
+          ? {
+              kind: voiceReplace.kind,
+              source: voiceSource,
+              recentEntryId: state.last && state.last.autoPasted && state.last.entry ? state.last.entry.id : ''
+            }
+          : null;
+      if (undoAvailable) setUndoState(pasteTarget, text, undoRestore);
       if (notice) setError(notice);
       else if (state.lastError) setError('');
       if (q) {
@@ -1247,20 +1476,70 @@ function run() {
       let pasted = false;
       let copied = false;
       let pasteError = '';
+      let undidPrevious = false;
+      let restoredSource = false;
+      let sourceCopied = false;
+      const shortcutTarget = pasteTarget || p.app || p.target;
+      const replaceKind = p.replace && (p.replace.kind === 'selected' || p.replace.kind === 'recent') ? p.replace.kind : '';
       if (targetOk) {
         try {
+          if (replaceKind === 'selected') {
+            let selectedNow = '';
+            try {
+              selectedNow = normalizeVoiceSource(await helperSelection(1200));
+            } catch {
+              selectedNow = '';
+            }
+            if (!selectedNow || selectedNow !== normalizeVoiceSource(p.source)) {
+              showWindow();
+              return { ok: false, error: 'The selected text changed. Nothing was pasted.' };
+            }
+          } else if (replaceKind === 'recent') {
+            const latest = latestRecentDictation(pasteTarget);
+            if (!latest || latest.id !== p.replace.entryId) {
+              showWindow();
+              return { ok: false, error: 'A newer dictation is now the most recent. Nothing was pasted.' };
+            }
+            const undone = await helper.undoAndWait(800);
+            if (!undone) {
+              showWindow();
+              return { ok: false, error: 'Could not replace the previous dictation. Nothing was pasted.' };
+            }
+            undidPrevious = true;
+          }
           await helper.pasteAndWait(text, 4000, {
-            ctrlShiftV: pasteShortcutFor(pasteTarget || p.app || p.target) === 'ctrl-shift-v'
+            ctrlShiftV: pasteShortcutFor(shortcutTarget) === 'ctrl-shift-v'
           });
           pasted = true;
+          if (replaceKind === 'recent' && p.replace.entryId) forgetRecentDictation(p.replace.entryId);
         } catch (err) {
           pasteError = err && err.message ? err.message : String(err);
+          if (undidPrevious) {
+            try {
+              const retry = await resolvePasteTarget(helper, pasteTarget, waitForTarget, 600);
+              if (retry.ok) {
+                await helper.pasteAndWait(normalizeVoiceSource(p.source), 4000, {
+                  ctrlShiftV: pasteShortcutFor(shortcutTarget) === 'ctrl-shift-v'
+                });
+                restoredSource = true;
+              }
+            } catch {
+              restoredSource = false;
+            }
+          }
         }
       }
-      if (!pasted) {
+      if (!pasted && !undidPrevious) {
         try {
           await helper.copyAndWait(text, 3000);
           copied = true;
+        } catch (err) {
+          if (!pasteError) pasteError = err && err.message ? err.message : String(err);
+        }
+      } else if (!pasted && undidPrevious && !restoredSource) {
+        try {
+          await helper.copyAndWait(normalizeVoiceSource(p.source), 3000);
+          sourceCopied = true;
         } catch (err) {
           if (!pasteError) pasteError = err && err.message ? err.message : String(err);
         }
@@ -1273,20 +1552,31 @@ function run() {
         notice = 'No target app was in front. ' + (copied ? 'Text is on the clipboard.' : 'Nothing was pasted.');
         if (text && !copied && pasteError) notice += ' ' + pasteError;
       } else if (pasteError) {
-        notice = (copied ? 'Paste failed. Text is on the clipboard. ' : 'Paste failed. ') + pasteError;
+        if (restoredSource) notice = 'Paste failed; the original dictation was restored. ' + pasteError;
+        else if (sourceCopied) notice = 'Paste failed; the original dictation is on the clipboard. ' + pasteError;
+        else notice = (copied ? 'Paste failed. Text is on the clipboard. ' : 'Paste failed. ') + pasteError;
       }
       recordResult({
         rawTranscript: p.rawTranscript,
         text,
         secs: p.secs,
         mode: 'command',
-        autoPasted: pasted
+        autoPasted: pasted,
+        target: pasted ? pasteTarget : null
       });
       if (notice) setError(notice);
       else if (state.lastError) setError('');
       clearCommandPreview();
       if (pasted) {
-        setUndoState(pasteTarget, text);
+        const undoRestore =
+          p.replace && p.replace.kind
+            ? {
+                kind: p.replace.kind,
+                source: p.source,
+                recentEntryId: state.last && state.last.autoPasted && state.last.entry ? state.last.entry.id : ''
+              }
+            : null;
+        setUndoState(pasteTarget, text, undoRestore);
         flashDoneOverlay(doneOverlay('pasted', { canUndo: true }), OVERLAY_UNDO_MS);
       } else {
         const outcome = copied ? (targetOk ? 'copied' : (targetChanged ? 'target-changed' : 'no-target')) : 'failed';
@@ -1338,7 +1628,43 @@ function run() {
       }
       return { ok: false, error };
     }
+    let restoreWarning = '';
+    if (r.restore && r.restore.kind === 'recent' && r.restore.source) {
+      let restored = false;
+      try {
+        const retry = await resolvePasteTarget(helper, resolved.target, waitForTarget, 600);
+        if (retry.ok) {
+          await helper.pasteAndWait(r.restore.source, 4000, {
+            ctrlShiftV: pasteShortcutFor(retry.target || r.target) === 'ctrl-shift-v'
+          });
+          restored = true;
+        }
+      } catch {
+        restored = false;
+      }
+      if (!restored) {
+        try {
+          await helper.copyAndWait(r.restore.source, 3000);
+          restoreWarning = 'Removed the rewrite, but could not restore the original dictation. The original is on the clipboard.';
+        } catch {
+          restoreWarning = 'Removed the rewrite, but could not restore the original dictation.';
+        }
+      }
+    }
+    if (r.restore && r.restore.recentEntryId && r.restore.source) {
+      const item = state.recentDictations.find((entry) => entry.id === r.restore.recentEntryId);
+      if (item) item.text = r.restore.source;
+    }
     clearUndo();
+    if (restoreWarning) {
+      if (fromMain) {
+        showWindow();
+        setError(restoreWarning);
+      } else {
+        flashErrorOverlay(restoreWarning);
+      }
+      return { ok: false, error: restoreWarning };
+    }
     if (fromMain) {
       if (state.lastError) setError('');
       showWindow();
@@ -1805,6 +2131,10 @@ function run() {
       },
       openRepo: () => {
         void shell.openExternal(REPO_URL);
+        return true;
+      },
+      openCoffee: () => {
+        void shell.openExternal(COFFEE_URL);
         return true;
       }
     };

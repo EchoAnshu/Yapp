@@ -44,6 +44,7 @@ function registerIpc(ipcMain, api, trustedFile, overlayFile) {
     'app:open-groq': () => api.openGroq(),
     'app:open-data-folder': () => api.openDataFolder(),
     'app:open-repo': () => api.openRepo(),
+    'app:open-coffee': () => api.openCoffee(),
     'offline:status': () => api.offlineStatus(),
     'offline:install-engine': () => api.offlineInstallEngine(),
     'offline:install-model': (key) => api.offlineInstallModel(key),

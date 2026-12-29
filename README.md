@@ -12,11 +12,12 @@ Yapp is a Groq-first voice typing app for Windows. Tap a key, speak, and Yapp tu
 - **Optional on-device transcription** - install the whisper.cpp runtime and an English or multilingual model from **Transcription** when you want offline dictation. Yapp shows the size, storage path, and removal controls. It never downloads an engine or model by itself.
 - **Toggle or hold to talk** - default shortcut is `F8`; tap once to start and tap again to stop, or switch to hold-to-talk. `Esc` cancels. The large **Start dictating** control also starts dictation without the shortcut.
 - **Quick overlay** - a compact, non-activating pill shows the live waveform, timer, state, and Stop/Cancel controls without taking focus from your target app. After a command rewrite is pasted, it also offers a brief **Undo** button.
-- **Accurate Hinglish and multilingual input** - 34 languages are grouped in the selector. Hinglish output can stay as Roman Hinglish or be converted to clear English meaning.
-- **Local-first cleanup with optional AI rewriting** - filler removal, stutters, self-corrections, spoken punctuation, voice edits, smart lists, and writing styles run locally. With **Use AI rewriting** on, Yapp makes at most one text-only Groq request for non-Clean writing styles or Hinglish-to-English conversion. Clean English dictation and Raw mode stay local.
-- **Writing styles** - Clean, Email, Chat, Notes, AI prompt, Developer, and Raw. Turn on app-aware styles to infer a style from the foreground app, with up to 50 process/title rules that take precedence.
+- **Accurate Hinglish and multilingual input** - 34 languages are grouped in the selector. Hinglish output can stay as Roman Hinglish or be converted to clear English meaning. With Auto, general text, notes, and chat keep the spoken language, while email and AI prompts use English.
+- **Local-first cleanup with optional AI rewriting** - filler removal, stutters, self-corrections, spoken punctuation, voice edits, smart lists, and writing styles run locally. With **Use AI rewriting** on, Yapp makes at most one text-only Groq request for styled writing or Hinglish correction/conversion. Plain natural English dictation and Raw mode stay local.
+- **Writing styles** - Natural, Casual, Professional, Notes, AI Prompt, Developer, and Raw, plus Auto. Auto maps Notepad and WordPad to Natural/Clean (plain text that keeps your language), conversations to Casual, mail to Professional, and AI chats to a clear prompt. Turn on app-aware styles to infer a style from the foreground app, with up to 50 process/title rules that take precedence.
 - **Dictionary, snippets, and suggestions** - up to 200 dictionary pairs and 200 snippets. Dictionary terms double as transcription hints; snippets expand spoken triggers into longer text. Up to five dictionary suggestions from a dictation are shown for approval and are never applied automatically.
-- **AI command mode with preview, saved instructions, and undo** - select text (or use your last dictation), press `Ctrl+Shift+M`, and say what to do with it: "make it formal", "fix grammar", "summarize this", or "turn it into an email". With **Preview rewrites first** on (default), the rewrite opens in an editable card with **Insert**, **Copy**, and **Discard**; `Ctrl+Enter` inserts. Save up to 20 reusable instructions with short labels and invoke one by saying its label. After an inserted rewrite, **Undo** sends `Ctrl+Z` to the same target within 20 seconds (the overlay shows Undo for 5 seconds). Requires a Groq key; only source text and the resolved instruction are sent, never a recording.
+- **AI command mode with preview, saved instructions, and undo** - select text (or use your last dictation), press `Ctrl+Shift+M`, and say what to do with it: "make it formal", "fix grammar", "summarize this", or "turn it into an email". With **Preview rewrites first** on (default), the rewrite opens in an editable card with **Insert**, **Copy**, and **Discard**; `Ctrl+Enter` inserts. Save up to 20 reusable instructions with short labels and invoke one by saying its label. After an inserted rewrite, **Undo** reverses it in the same target within 20 seconds (the overlay shows Undo for 5 seconds); when the rewrite replaced your latest dictation, the original dictation is pasted back as well. Requires a Groq key; only source text and the resolved instruction are sent, never a recording.
+- **Wake-word voice commands** - while dictating normally, start with "Yapp" and a clear edit such as "Yapp, make this formal" or "Yapp, isko chhota kar do". Leading fillers and polite wording work, saved instruction labels still win, and ordinary sentences that begin with "Yapp" remain dictation. Yapp rewrites selected text or your latest pasted dictation at the same target and guards against changed selections or newer dictations. Requests to send, schedule, call, open, search, or pay are refused locally without pasting, clipboard changes, or history entries.
 - **Groq key test** - the Transcription tab has a **Test key** button that checks a pasted or saved key with one minimal text-only chat request (`max_tokens: 1`) and reports the result inline. The key is validated locally first and is never echoed in status or error messages.
 - **Sound cues** - short non-blocking start and stop tones confirm when Yapp is listening. Cues are on by default and can be muted in General.
 - **History and statistics** - the last 300 dictations with raw/cleaned/command modes, search, copy, today's word count, and estimated typing time saved.
@@ -27,7 +28,8 @@ Yapp is a Groq-first voice typing app for Windows. Tap a key, speak, and Yapp tu
 
 - Yapp has no accounts, ads, analytics, or telemetry.
 - **Groq cloud transcription** uploads the recording only while you dictate with the Groq engine selected.
-- **AI rewriting and Hinglish-to-English** send only transcript text. **AI command mode** sends only the selected source text (or last dictation) and the resolved instruction. **Test key** sends one minimal `"Reply with OK."` chat request and nothing from your history or documents. None of these send audio.
+- **AI rewriting and Hinglish-to-English** send only transcript text. **AI command mode** and **wake-word rewrites** send only the selected source text (or last dictation) and the resolved instruction. **Test key** sends one minimal `"Reply with OK."` chat request and nothing from your history or documents. None of these send audio.
+- Recognized external actions such as send, schedule, call, open, search, or pay are refused locally before any cloud request; they never paste, copy, or add history.
 - **Command preview** stays on this computer until you choose **Insert** or **Copy**; only then is the final text saved to history. **Discard** saves nothing. **Saved instructions**, dictionary, snippets, history, and settings are stored locally and are not uploaded on their own.
 - If AI rewriting is unavailable (no key, network failure, timeout, or invalid response), Yapp falls back to its local cleanup/formatting and reports the fallback instead of dropping your dictation.
 - The Groq API key is encrypted with Windows secure storage (Electron `safeStorage` / DPAPI) and is never shown again in the interface, logged, placed on a command line, or echoed by the key test. You can remove it at any time.
@@ -62,9 +64,10 @@ On first launch, open **Transcription**, paste a Groq API key, press **Save key*
 | Switch the talk shortcut | Shortcuts -> Talk shortcut -> Change, then press the keys you want (1-3 keys); `Esc` cancels |
 | Cancel | `Esc` while recording, or Cancel in the overlay |
 | Command mode | Select text, press `Ctrl+Shift+M`, say an instruction or saved label, then review the preview (or get the result directly if preview is off) |
-| Use a saved instruction | Shortcuts -> Saved instructions; add a label and full instruction, then say the label in command mode |
+| Wake-word command | During ordinary dictation say "Yapp, make this formal" or "Yapp, isko chhota kar do"; it rewrites selected text or your latest dictation at the same target |
+| Use a saved instruction | Shortcuts -> Saved instructions; add a label and full instruction, then say the label in command mode or after "Yapp" |
 | Use or edit a preview | In the Command preview card choose **Insert** (`Ctrl+Enter`), **Copy**, or **Discard** |
-| Undo a pasted rewrite | Click **Undo** in the overlay (shown for 5 seconds) or in Yapp's Undo bar (within 20 seconds) |
+| Undo a pasted rewrite | Click **Undo** in the overlay (shown for 5 seconds) or in Yapp's Undo bar (within 20 seconds); a replaced dictation is restored automatically when possible |
 | Change command shortcut | Shortcuts -> Command shortcut -> Change; it needs a modifier plus one key and cannot be the same as the whole talk shortcut |
 | Mute sound cues | General -> Sound cues (on by default) |
 | Finish with Enter | End your dictation with "press enter" |
@@ -93,7 +96,7 @@ On first launch, open **Transcription**, paste a Groq API key, press **Save key*
 
 Local cleanup fixes sentence capitals, removes fillers and stutters, resolves self-corrections, applies spoken punctuation and voice edits, formats spoken numbered lists, expands dictionary entries and snippets, then applies the selected style. Snippets are protected from later cleanup and applied in one pass. Settings let you disable cleanup, individual cleanup features, or AI rewriting.
 
-The writing styles are **Clean**, **Email**, **Chat**, **Notes**, **AI prompt**, **Developer**, and **Raw**. Raw skips cleanup. With **Use AI rewriting** enabled, non-Clean styles use one text-only Groq request; turning it off keeps formatting deterministic and local. **Match style to the active app** and custom app rules use only the foreground process name and window title.
+The writing styles are **Natural**, **Casual**, **Professional**, **Notes**, **AI Prompt**, **Developer**, and **Raw** (plus **Auto**). Raw skips cleanup. With **Use AI rewriting** enabled, styled output uses one text-only Groq request; turning it off keeps formatting deterministic and local. **Match style to the active app** and custom app rules use only the foreground process name and window title. With Auto language, Notepad and WordPad use Natural/Clean and keep the spoken language, notes preserve the spoken language (including Notion), and email and AI prompts produce English.
 
 ### AI command mode
 
@@ -107,7 +110,9 @@ Command mode requires a Groq key and internet access even when transcription is 
 
 **Saved instructions:** save up to 20 commands with a label (up to 40 characters) and full instruction (up to 500 characters) in Shortcuts. Saying the label (ignoring case and punctuation) applies the full instruction; partial or unmatched speech is sent as the instruction you actually said. Labels must be unique. Instructions are stored locally in `yapp.json`.
 
-**Preview and undo details:** history records a command only when you choose Insert or Copy, not when you discard it. Insert restores the original target window when Yapp was holding focus, revalidates it, and pastes; if the target changed, Yapp copies instead of pasting and shows a notice. Undo is available only for an inserted rewrite, restores and revalidates the target first, waits for the helper to confirm `Ctrl+Z` was sent, and relies on the app's native undo; a new capture, Copy, or Discard clears the undo state. Copy and Discard cannot be undone.
+**Preview and undo details:** history records a command only when you choose Insert or Copy, not when you discard it. Insert restores the original target window when Yapp was holding focus, revalidates it, and pastes; if the target changed, Yapp copies instead of pasting and shows a notice. For a selected-text or recent-dictation rewrite, Insert re-reads the selection or confirms the dictation is still the latest and refuses to overwrite a changed source. Undo is available only for an inserted rewrite, restores and revalidates the target first, waits for the helper to confirm `Ctrl+Z` was sent, and relies on the app's native undo. When the rewrite replaced your latest dictation, Undo also pastes the original dictation back, copies it to the clipboard if that fails, and updates Yapp's recent-dictation memory. A new capture, Copy, or Discard clears the undo state. Copy and Discard cannot be undone.
+
+**Wake-word commands:** during ordinary dictation, start with "Yapp" followed by a clear edit instruction, for example "Yapp, make this formal", "Yapp, shorten this", or "Yapp, isko chhota kar do". Leading fillers ("Hey Yapp", "Okay Yapp") and polite wrappers ("can you...", "could you please...") work, and saved instruction labels still take precedence. Yapp rewrites selected text first; otherwise it replaces your most recent pasted dictation at the same target within 15 minutes. Before replacing, it re-reads the selection or confirms the recent dictation is still the latest; if not, it refuses without overwriting (preview insertion leaves the clipboard unchanged). Statements like "Yapp, this app is useful", "Yapp, yeh message short hai", and questions without a clear edit stay ordinary dictation. Commands to send, schedule, call, open, search, or pay are refused locally with a notice; scheduling reports any heard title, date, or time and what is missing. They never paste, copy, or add history.
 
 **Sound cues:** short tones play when listening starts and stops. The start cue plays once per capture; the stop cue is skipped when you cancel. Turn **Sound cues** off in General to mute them.
 
@@ -125,8 +130,8 @@ Command mode requires a Groq key and internet access even when transcription is 
 | Hinglish output | English meaning | English meaning or Roman Hinglish |
 | Engine | Groq cloud | Groq cloud or Offline whisper.cpp |
 | Groq model | `whisper-large-v3` | `whisper-large-v3` or `whisper-large-v3-turbo` |
-| Writing style | Clean | Clean, Email, Chat, Notes, AI prompt, Developer, Raw |
-| Use AI rewriting | On | One text-only Groq request for non-Clean styles or Hinglish meaning; off uses local formatting |
+| Writing style | Auto | Auto, Natural, Casual, Professional, Notes, AI Prompt, Developer, Raw |
+| Use AI rewriting | On | One text-only Groq request for styled output or Hinglish correction/conversion; off uses local formatting |
 | Match style to active app | Off | Infers a style from the foreground app; manual style is the fallback |
 | App rules | None | Up to 50 process/title rules; rules win over inference |
 | Clean up dictation | On | Master local cleanup switch |
@@ -147,12 +152,12 @@ Unsigned 0.8.0 builds measured on the same Windows 11 x64 environment, without a
 
 | Artifact | 0.7.0 | 0.8.0 | Notes |
 | --- | --- | --- | --- |
-| Installer | 107.7 MiB | 107.7 MiB | `Yapp-Setup-0.8.0.exe`; 112,935,636 bytes (+7.3 KB). Target ≤150 MB met. |
-| Portable executable | 97.8 MiB | 97.8 MiB | `Yapp-0.8.0-portable.exe`; 102,580,888 bytes. |
-| `win-unpacked` | 309.8 MiB | 309.8 MiB | 25 files, 309.81 MiB; helper is 28,672 bytes (+1.0 KiB). |
-| Clean per-user install | 309.9 MiB (26 files) | 310.0 MiB (26 files) | Includes the uninstaller; target ≤350 MB met, excluding user data and optional models. |
+| Installer | 107.7 MiB | 107.7 MiB | `Yapp-Setup-0.8.0.exe`; 112,945,531 bytes. Target ≤150 MB met. |
+| Portable executable | 97.8 MiB | 97.8 MiB | `Yapp-0.8.0-portable.exe`; 102,595,297 bytes. |
+| `win-unpacked` | 309.8 MiB | 309.9 MiB | 25 files, 309.88 MiB; helper is 31,232 bytes. |
+| Clean per-user install | 309.9 MiB (26 files) | 310.05 MiB (26 files) | Includes the uninstaller; target ≤350 MB met, excluding user data and optional models. |
 
-The packaged `win-unpacked` build, a clean silent install (309.97 MiB, 26 files), and the portable executable each launched in an isolated profile with version `0.8.0`, helper/hook ready, the new settings defaults, saved-instruction persistence, key-test guidance, the preview bar, the missing-key error path, and the overlay error state. No renderer console errors were recorded. The packaged helper matches `bin\yapp-helper.exe` by SHA-256 (`752EBE049A9B0D3A18273591F8491471F81D264500470A43AE45C9DE27B1BC78`). The 0.7.0 performance measurements below were not re-run for 0.8.0 because the runtime and transcription engine versions are unchanged; packaging size grew only by the small app and helper additions.
+The packaged `win-unpacked` build, a clean silent install (310.05 MiB, 26 files), and the portable executable each launched in an isolated profile with version `0.8.0`, helper/hook ready, the new settings defaults, saved-instruction persistence, key-test guidance, the preview bar, the missing-key error path, and the overlay error state. The dev UI probe also passed (`UI_080_OK`). No renderer console errors were recorded. The packaged helper matches `bin\yapp-helper.exe` by SHA-256 (`3B9C34187EE230DD882B50376976E9E1980EC2C7F23D41EF2CB6203E4E877CDC`). The 0.7.0 performance measurements below were not re-run for 0.8.0 because the runtime and transcription engine versions are unchanged; packaging size grew only by the small app and helper additions.
 
 ## Measured 0.7.0 results versus 0.6.0
 
@@ -185,9 +190,9 @@ Automated tests and packaged probes cover startup, UI state, helper IPC, target/
 
 1. Dictate into Gmail and Outlook: expect formal email wording; press `Esc` while recording and confirm nothing is pasted.
 2. Dictate into WhatsApp Desktop and WhatsApp Web (browser title detection): expect casual wording, preserved newlines, and no automatic send.
-3. Dictate into Notion and Obsidian: expect concise structured notes; try a spoken checklist and verify line breaks remain real newlines.
+3. Dictate into Notion and Obsidian with Hinglish selected: expect structured notes that keep the spoken Roman Hinglish; with English selected, expect English notes. Try a spoken checklist and verify line breaks remain real newlines.
 4. Dictate into ChatGPT, Claude, and Gemini: expect an actionable prompt, not an answer; test a manual style override and Raw mode.
-5. Dictate into VS Code, Windows Terminal, PowerShell, and Notepad: preserve code identifiers, braces, URLs, and casing; confirm `Ctrl+Shift+V` inserts in terminals and `Ctrl+V` in browsers; test target changes mid-dictation and confirm Yapp copies with a notice instead of pasting into the new window.
+5. Dictate into VS Code, Windows Terminal, PowerShell, and Notepad: in Notepad and WordPad expect plain natural text with your spoken language preserved; in code tools preserve identifiers, braces, URLs, and casing; confirm `Ctrl+Shift+V` inserts in terminals and `Ctrl+V` in browsers; test target changes mid-dictation and confirm Yapp copies with a notice instead of pasting into the new window.
 6. With an older clipboard item (text plus an image or file if available), dictate once with paste enabled. Confirm the clipboard is restored. Then copy a new item during a long dictation and confirm it is not overwritten.
 7. Command mode: rewrite selected text and last dictation; edit the preview, then test Insert (`Ctrl+Enter`), Copy, and Discard. Switch targets before Insert and confirm the copy fallback notice. Confirm history records only Insert/Copy.
 8. Save several instructions, restart Yapp, and invoke labels with different case/punctuation. Confirm partial and unmatched speech is sent as spoken, duplicate labels are refused, and removing an instruction works.
@@ -195,6 +200,7 @@ Automated tests and packaged probes cover startup, UI state, helper IPC, target/
 10. Listen to start/stop cues in Toggle, Hold, and Command modes; cancel a recording and confirm no stop cue; mute Sound cues in General and confirm silence.
 11. Enter a real Groq key, save it, and use Test key; then test a pasted unsaved key, an invalid key, a revoked key, an offline network, and a rate-limited response. Confirm the key is never echoed. With the offline engine installed, remove it and confirm local paths are cleared.
 12. Test install, launch, and uninstall as a normal standard user and confirm shortcuts and uninstall registry entries are removed.
+13. Wake-word commands: dictate a sentence into Notepad then say "Yapp, make this shorter" or "Yapp, isko chhota kar do"; confirm the last dictation is replaced, Undo restores the original, and a newer dictation or changed selection is not overwritten by a pending preview. Confirm "Yapp, yeh message short hai" stays ordinary dictation, and "Yapp, schedule a meeting tomorrow at 9" is refused with heard/missing details and no paste, clipboard, or history change.
 
 **Elevated windows:** Yapp runs at normal user integrity, while Windows UIPI blocks synthetic input from a medium-integrity process into elevated (administrator) windows. Pasting into an elevated terminal or editor may therefore fail or require a manual `Ctrl+V` from the clipboard fallback. This environment had no automated way to approve a UAC prompt, so elevated-window behavior was not verified; run Yapp at the same elevation as the target if that workflow is required. Do not run Yapp elevated for ordinary apps.
 

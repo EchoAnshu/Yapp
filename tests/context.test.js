@@ -47,7 +47,8 @@ test('browser classification requires known web apps and honors search exclusion
 test('non-browser titles can match without process rules', () => {
   assert.equal(detectAppContext({ exe: 'thunderbird.exe', name: 'thunderbird', title: 'Inbox - Work' }).profile, 'email');
   assert.equal(detectAppContext({ exe: 'someapp.exe', name: 'someapp', title: 'Discord' }).profile, 'chat');
-  assert.equal(detectAppContext({ exe: 'unknown.exe', name: 'unknown', title: 'Notepad' }).profile, 'notes');
+  assert.equal(detectAppContext({ exe: 'unknown.exe', name: 'unknown', title: 'Notepad' }).profile, 'text');
+  assert.equal(detectAppContext({ exe: 'OneNote.exe', name: 'OneNote', title: 'Daily notes' }).profile, 'notes');
 });
 
 test('resolveContext reports override, auto and manual sources', () => {
@@ -129,14 +130,26 @@ test('resolveAppPolicy applies automatic language and writing style per app', ()
 
   const notion = policy({ exe: 'chrome.exe', name: 'chrome', title: 'Project notes - Notion' });
   assert.equal(notion.profile, 'notion');
-  assert.equal(notion.outputLanguage, 'english');
+  assert.equal(notion.outputLanguage, 'preserve');
   assert.equal(notion.writingStyle, 'notes');
 
-  const notes = policy({ exe: 'Notepad.exe', name: 'Notepad', title: 'notes.txt - Notepad' });
+  const notes = policy({ exe: 'OneNote.exe', name: 'OneNote', title: 'Daily notes' });
   assert.equal(notes.profile, 'notes');
-  assert.equal(notes.outputLanguage, 'english');
+  assert.equal(notes.outputLanguage, 'preserve');
   assert.equal(notes.writingStyle, 'notes');
   assert.equal(notes.style, 'notes');
+
+  const notepad = policy({ exe: 'Notepad.exe', name: 'Notepad', title: 'notes.txt - Notepad' });
+  assert.equal(notepad.profile, 'text');
+  assert.equal(notepad.outputLanguage, 'preserve');
+  assert.equal(notepad.writingStyle, 'natural');
+  assert.equal(notepad.style, 'clean');
+  assert.equal(notepad.label, 'Plain text');
+
+  const wordpad = policy({ exe: 'wordpad.exe', name: 'WordPad', title: 'Draft - WordPad' });
+  assert.equal(wordpad.profile, 'text');
+  assert.equal(wordpad.outputLanguage, 'preserve');
+  assert.equal(wordpad.writingStyle, 'natural');
 
   const developer = policy({ exe: 'Code.exe', name: 'Code', title: 'main.js - Visual Studio Code' });
   assert.equal(developer.profile, 'developer');
@@ -187,7 +200,7 @@ test('resolveAppPolicy supports independent global and per-app choices', () => {
   assert.equal(chat.source, 'override');
 
   const notion = resolveAppPolicy(mixed, { exe: 'chrome.exe', name: 'chrome', title: 'Project notes - Notion' });
-  assert.equal(notion.outputLanguage, 'english');
+  assert.equal(notion.outputLanguage, 'preserve');
   assert.equal(notion.languageSource, 'auto');
   assert.equal(notion.writingStyle, 'notes');
   assert.equal(notion.writingStyleSource, 'override');
